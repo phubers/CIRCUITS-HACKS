@@ -1,0 +1,1003 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Circuit Tracks Uploader</title>
+<style>
+  :root { --bg:#111317; --panel:#1a1d23; --line:#2b2f38; --ink:#e8e9ec; --dim:#9aa0ab; --ok:#7ee787; --warn:#ffb86b; --bad:#ff7b72; --acc:#79c0ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:24px 16px 64px; background:var(--bg); color:var(--ink); font:15px/1.55 system-ui,"Segoe UI",sans-serif; }
+  main { max-width:760px; margin:0 auto; }
+  h1 { font-size:1.4rem; margin:0 0 4px; }
+  .sub { color:var(--dim); margin:0 0 20px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:12px; }
+  h2 { font-size:.8rem; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); margin:0 0 10px; }
+  button { font:inherit; font-weight:600; background:var(--acc); color:#0b0d10; border:0; border-radius:7px; padding:8px 14px; cursor:pointer; }
+  button:disabled { background:#363b45; color:#7c838f; cursor:not-allowed; }
+  select, input[type=file] { font:inherit; color:var(--ink); background:#0f1114; border:1px solid var(--line); border-radius:7px; padding:6px; width:100%; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .mono { font-family:ui-monospace,Consolas,monospace; font-size:.82rem; word-break:break-all; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+  #log { height:260px; overflow:auto; background:#0b0d10; border:1px solid var(--line); border-radius:7px; padding:8px; white-space:pre-wrap; }
+  progress { width:100%; height:14px; }
+  ol { margin:0; padding-left:20px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Circuit Tracks Uploader</h1>
+  <p class="sub">Sends only firmware files with a known SHA-256 to the Circuit Tracks, with the same protocol as Novation Components.</p>
+
+  <section>
+    <h2>Before you start</h2>
+    <ol>
+      <li>Close Novation Components and all DAWs and MIDI programs (on Windows, only one application can open the port).</li>
+      <li>Connect the Circuit Tracks directly with USB and <b>start it in bootloader mode: hold Scales + Preset + Note while you switch it on</b>. With a running firmware, the transfer can end in “success” and the unit keeps the previous version (Beta 5.39, 2026-11-08).</li>
+      <li>Do not disconnect the power or the USB cable during the transfer.</li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>1 · MIDI</h2>
+    <div class="row"><button id="btnMidi">Allow MIDI access</button><span id="midiState" class="warn">no access</span></div>
+    <p>Output to the Tracks</p><select id="outSel"></select>
+    <p>Input from the Tracks</p><select id="inSel"></select>
+    <div class="row" style="margin-top:10px"><button id="btnId" disabled>Identify the device</button><span id="idState"></span></div>
+  </section>
+
+  <section>
+    <h2>2 · Firmware</h2>
+    <input type="file" id="file" accept=".syx">
+    <div id="fileInfo" class="mono" style="margin-top:8px"></div>
+  </section>
+
+  <section>
+    <h2>3 · Send</h2>
+    <p id="modeNote" class="warn">Push “Identify the device”: the page sends only to a unit in bootloader mode.</p>
+    <div class="row" style="margin-top:8px"><button id="btnSend" disabled>Send firmware</button><button id="btnAbort" disabled>Cancel</button></div>
+    <p id="phase" class="warn"></p>
+    <progress id="prog" value="0" max="100"></progress>
+  </section>
+
+  <section>
+    <h2>Log</h2>
+    <div id="log" class="mono"></div>
+  </section>
+</main>
+<script>
+"use strict";
+// Only these exact files may be sent.
+const KNOWN = {
+  "bd2d294bafa88fdec7ae1f5fcaaa13158323969c5a40f83405a72e4ad329a0bd": "STOCK Circuit Tracks 1.2.1 (build 4486): official Novation firmware",
+  "0f663591bd2d8093546ce834a8b2b6df4db34e2c3eb628dab9aa850ef966a8e8": "4486 + Shared MIDI channels SC02",
+  "b003164d9dcc0951c20edc6c42b169fb7ef1bd760bcc9d0e30299c76d4d861f1": "4486 + SC03: canales compartidos + toggles Ch16 Rx/Tx",
+  "4c41ced05a2e7be50d71ad0721174ff2aa5cb7213c81865930d45f4de543e257": "4486 + SC04: canales compartidos + toggle Ch16 en el pad 16",
+  "5f32507d036c1a13b95af47e0e084119176379d6f23c4d16b6e4b58179914521": "4486 + SC05: SC04 + loopback MIDI interno sin cable (prueba)",
+  "ff68e48ba895c575070dc471feb8408680c166cc96fa861b2aec4ee2df1ad47f": "4486 + MIDI Edition 1.0 (ME1.0): Merge / Filter + per-project Program Changes for MIDI 1 / 2",
+  "1f0a6caea221b791d9894a4fa20779abd6cb62e5a23ff73332cbb725fea189c8": "4486 + SC06: SC05 + patch flip en MIDI 1/2 (prueba)",
+  "68f845d31baf2701ff2a091f00d7bf33ba390c67211ed46d3861dd5db11dd666": "4486 + SC07: SC06 + LED del patch flip al entrar + guardado (prueba)",
+  "5797ab523ccd9fae48f31714059062a94800474724e9e1cae078bc9cbbf8175c": "4486 + SC08: SC07 + vista Preset cromática de drums (prueba)",
+  "9a99783b1e2a9de3968cfe6ade395b7f4bc771c1bb4d3c5589e26e615f4afeb6": "4486 + SC09: SC08 + Pitch de drums en semitonos (prueba)",
+  "d96468ecbb9bedab4afa5ff3732e29edc26c3938103b1a032c626123c21b84b2": "4486 + SC10: SC09 + retorno de FX por las tiras 3/4 (prueba, DSP)",
+  "476063e4e9993641228de11cded9008fe2311b54c62b211b577e479de8a5414c": "4486 + SC11: SC10 + knob Pitch como afinación en el modo cromático (prueba)",
+  "0c4993a91b7f32f49d087301bee15d38a3de7aeff400651b59052f1834bac93b": "4486 + SC12: SC11 + afinación fina en cents de los drums (prueba)",
+  "4b7281a4a9e4326cdb18b3462ff28b5b26a3c738beef915c0651fc8e7df448ab": "4486 + SC14: SC12 + Master FX (Gater / Auto-Filter) en la vista FX (prueba)",
+  "3da5085d9db7492b697239a66cfa2a40b0859cbd1ac925610ee42c3c7413b86a": "4486 + SC14.2: SC14 con el flag de retorno de FX fuera de la tabla de voces del DSP (prueba)",
+  "3612b83e37109436af9aff0252eeee0d819db12c3cb954c865e8974824f35065": "4486 + SC15: SC14.2 + entrada de línea en lugar del noise del sinte (prueba, DSP)",
+  "1c145040bba47475022421e842d37256dcef8f69a5e48ecd4b4157dad6ac3be5": "4486 + SC16: SC15 + sidechain en los drums (SC13 rehecho; prueba, DSP)",
+  "90f3684cab43247972c8f1876700d5a28abd5a3c75d13574c4a51eefe6a55d92": "4486 + SC17: SC16 + vista Master FX (Mixer -> Mixer; prueba, DSP)",
+  "98cff79287d9569546f805244458712987e84a5c55623834995acd25c897b16f": "4486 + SC16.1: SC16 + entrada de línea x2 y modos en fase invertida (prueba)",
+  "d62ea204fa0b2ebb1e22d26ef500e730526f37ae477f184f3cb827b5e9982b0c": "4486 + SC17.1: SC17 + entrada de línea x2 y modos en fase invertida (prueba)",
+  "41ceb8a62c4d8f07fe24af4028760b00ae88e5cd3c148fea1af5b9c7ede1dea5": "4486 + SC17.2: SC17.1 con Master FX en Shift + Mixer (prueba)",
+  "3a82a33347fd67d7ab18a698a07c763d4eea6bc6bf519a80c22ae7ab59959705": "4486 + SC17D: SC17.2 + diagnóstico en LEDs (Preset + Shift)",
+  "f4b20c2f9f9292c4bc84f7208528606532731d1b31c561a09e9f2d086d375145": "4486 + SC17.3: Master FX en Mixer -> Mixer (botón Mixer real) + entrada de línea v2 (prueba)",
+  "364bbfca5f4e5b832495aacacd724f853ff4649cc4d9a98243efa4797c1c2560": "4486 + SC173D: SC17.3 + diagnóstico en LEDs (Preset + Shift)",
+  "61a0ac62170399a3aa0537cda6cd75dce2b4d0510007c6f395a3222f66a788eb": "4486 + SC17.4: SC17.3 + LEDs de knobs en Master FX (prueba)",
+  "58f699842f445a8ab8a1e74de02ca480c7290db9e5a238eb3222761973af52e7": "4486 + SC17.7: SC17.6 + song pointer (Master FX, filas 2-3) + delay/reverb mas fuertes + modos en Shift+Scale (prueba)",
+  "869848d461260786e713f526e30cc9256a5bcfe883312c55c03b49114ea22e3b": "4486 + SC17.8: SC17.7 sin modos en Shift+Scale (vuelven a Shift+Preset) + pad 8 apaga lo retenido en Master FX + tocar un FX retenido lo desactiva (prueba)",
+  "e6b3d3dc5defbfe97425be4d860bd4f552abed76257dfd19f0d7fea8043b4186": "4486 + SC18: SC17.8 + knobs nuevos de drums + grabación cromática por paso (prueba)",
+  "45e0278bef804688b473557d114337dd0b8db34894f21ef8d4a829a1498fa4ad": "4486 + SC18.1: knobs de drums rehechos + pad 7 saltar + pad 8 quita song pointer (prueba)",
+  "02e3c5411011110b8b5a9fcd53d340a36d1c732436aea5190a65f0ebeb4f2230": "4486 + SC18.2: SC18.1 + LEDs de la vista FX y de los knobs nuevos de drums (prueba)",
+  "8078051785482baea66d9b2bb92f559b655d2fe4402332beb7e3ec3c80d02c7e": "4486 + SC182D: SC18.2 + sonda de persistencia (DIAGNOSTICO, usar con un proyecto de prueba)",
+  "d85302f9f87ebeaa23dd7986b2c08fe5944faa7b5dbd56150fdd976a8505329f": "4486 + SC183D: SC18.3 + sonda de persistencia v2 (DIAGNOSTICO, usar con proyectos de prueba)",
+  "424cc79344e331075ffb9818f380e7b8e271518e8d83fdb25361e68f8aff6205": "4486 + SC19: SC18.3 + ajustes de drums, asignaciones de Master FX y modos del sinte guardados en el proyecto + arreglos (prueba)",
+  "5db8bbd72f02c207b080db57823cd28e878c07d4a796492978513086a4206b15": "4486 + SC20D: SC19.1 + modos 5/6 + medidor de captura de delay y reverb (DIAGNOSTICO, usar con un proyecto de prueba)",
+  "b2e0f44ced25f14674d6eb8ea409de0538932fc375d2b7159b680c8a500f4c98": "4486 + SC19.2: SC19.1 con el trabajo de arranque escalonado (EXPERIMENTO para el cuelgue al encender, usar con un proyecto de prueba)",
+  "8b4a90b88a7050021511d2381f93c09382d043f9b919d0c5fcd4e56ab5356c57": "4486 + SC19.4: SC19.3 + los ajustes guardados vuelven (prueba)",
+  "a097637abe77fd9676e75372f355e85121eff6fa4c74fa2818a520abb8b5f2df": "4486 + SC19.5: SC19.4 + retornos de FX del Setup en la entrada del sinte (prueba)",
+  "fff8606e64f8443b7d16b61d55e16a0f4b47c4f8da2a481c9d3b63cccba83841": "4486 + SC19.6: SC19.5 + brillo de los knobs nuevos de drums (prueba)",
+  "f89a2f9efb5d77a5e2dcc9e4ae688555f5f390b797d844c71b2f7690c825fe01": "4486 + SC19.7: SC19.6 + salto del song pointer en blanco y con repetición (prueba)",
+  "8182c8a456cf3bb0534da9018885ec370fd63b99ef3dfeb7b8bb6278f1f888eb": "4486 + SC19.8: SC19.7 + knobs de drums según las etiquetas del panel (prueba)",
+  "f3f0009c3f12de8cfba4ce7b82fa946c2f75e43f9bf5ab9bf909a8a6f42151ac": "4486 + SC19.9: SC19.8 + tipo de distorsión y pendiente del filtro por drum (prueba)",
+  "ca2e993b4588ee2b64932d825b7095f4d62339161170853f543a8e929cdd545c": "4486 + SC20: SC19.9 + VCF / VCA en las entradas de audio de las pistas MIDI (prueba)",
+  "f2b9dd6540ff9a51ab4a302d05002c3debe627e1391721513c751a54250f8ef9": "4486 + SC19.3: SC19.1 con el cuelgue al encender arreglado (prueba)",
+  "62a692f244a67a8133379af94a17f27c2b1e5d0aa9d0bee4e4c9fb0de9f1e15e": "4486 + SC20.1: SC20 + escala en tres filas, Pitch como sesgo en la vista cromatica, Clear en los knobs de drums, pad 7 amarillo y estado del VCF validado (prueba)",
+  "f73a02e76fc7b3c6931534d7fdcd8806e08adbdd6a800a53f5e9e39c674c9cdc": "4486 + SC21D: SC20D.1 con un sondeo del DSP y un monitor de NRPN (DIAGNOSTICO, usar con un proyecto de prueba)",
+  "9091bd1f9cfcc24d556add67894738e156b37fba509162fa48a5a1cf58af43ec": "4486 + SC21.3: SC21.2 + los cuadros de los drums tambien al principio de la fila en la vista Note de los drums (prueba)",
+  "cbd4115afc763bc3d7834b3c5b9d67f7957f810e75bcdc5db4f088e88014a0c7": "4486 + SC21.4: SC21.3 + filtros paso bajo y paso alto de 12 y 24 dB en la lista del VCF (prueba)",
+  "a6d0f25669d578a19bf73d318dd66fa69495eb8ae596b7ae5f76d4f400586fa8": "4486 + SC22: SC21.4 + efectos ring mod / comb / chorus, cadena VCA > FX > filtro, envios bipolares y programa del DSP hasta P:$3FFF (prueba)",
+  "2e451d553d599933c4c569c021777d89295f24d6e3494db65c89db2d8b6d77dd": "4486 + SC22.1: SC22 + oscilador como fuente del modo VCF / VCA (pad 27) y pagina de knobs del oscilador (pad 28) (prueba)",
+  "ae1e2ecfe1311845e2f18b9b88ce87f2cbef16113759938c915fabe8e44af457": "4486 + SC22.2: SC22.1 + oscilador v2 (envolvente / LFO a tono y a forma, wavefold / pendiente / ancho de pulso), pad 27 = controles, pad 28 = fuente (prueba)",
+  "181f5ec1089c00eead017e277abe646c8c6f5cbe615d32bb1ceb46663f12b462": "4486 + SC22.3: SC22.2 + oscilador v3 (onda = morph continuo seno-triangulo-sierra-cuadrada con envolvente / LFO, forma 0-100) (prueba)",
+  "cc7d7655d246fca9d6baf6ef090f19bf06ed4d7f79211b8cafe75f527e92a5db": "4486 + SC22.4: SC22.3 + colores distintos y nuevo orden de los pads de la vista Preset de MIDI (prueba)",
+  "7061be260ae7445a142f7333c266d1d59d49f78312fdb555ceb95468ebe3b788": "4486 + SC23: SC22.4 + editor de CC de los macros MIDI en el propio aparato (pad 25 de la vista Preset) (prueba)",
+  "8357544cc5a3a32b7fe88cbaef1f8061d8c4f4890ce9b9d1bf68b2e54e03858d": "4486 + SC23.1: SC23 + editor de CC con Octave ▼/▲ para ciclar, botón de la pista para guardar y cualquier botón de vista para descartar (prueba)",
+  "d67c888dc2160e3dcf1ca7b1912b76dd5715e4fe981aaee7b0191caf021929d7": "4486 + SC23.2: SC23.1 + pads de MIDI: 27 solo fuente, 28 vista OSC, 29 vista VCA-VCF (prueba)",
+  "7d30f1b6d0a113af374b5409cd4280d7aa335b087319c096346f9f9ba4426b37": "4486 + SC23.3: SC23.2 + estado neutro (gate basico), Clear + knob, LEDs de Octave del editor de CC, tope de envios con efectos a line in (prueba)",
+  "45d838631e5b12fe24fb2a4edb15bcaaaa5fc8e73f3ab3f438646c11f1d454ea": "4486 + SC23.4: SC23.3 + editor de CC v2 (tipo por numero de CC, paso guardar, pad Save), Master FX (rangos, salto pasado el final, LED del salto, pad 7), pads de drums en espejo (prueba)",
+  "aa0b95b260ee31d76d7b03dcdcc7e9e0f6470f29f32c1333737295b6cc99782e": "4486 + SC23.5: SC23.4 + cabezal del song pointer desde el tick, pad 8 = bypass, K8 de drums bipolar, Clear en las dos capas, limite de ritmo + latido + refresco de los mensajes del DSP, LED del boton Save (prueba)",
+  "6c5b997379248d5d65b7231459901ade052778f6699972f7ebba62eb969dceaf": "4486 + SC23.6: SC23.5 + knobs de tipo (FX, filtro, forma de onda) sin vuelta, con zonas anchas, color por modo y brillo por parametro interno (morph, key follow)",
+  "9d161aea662df3a86acddc8b1bf5c0f9e23a401d2433ec2537576cfce3745ae5": "4486 + SC24: SC23.6 + pad 27 de tres estados, paginas en los pads 1-8, segundo oscilador (mezcla, FM, ring, sync suave, bit a bit), orden de la cadena por pista y parafonia",
+  "c5d7fdafa807f8be603bfaaf01378e19a197317996053e621e5bb9c31961780b": "4486 + SC25: SC24 + CC / NRPN de entrada y salida de los valores del modo VCA-VCF / OSC, automatizacion de 8 valores por los carriles de macros del secuenciador y la fila de plantillas al apagar el modo (pad 27)",
+  "b2181971a36044d0bbbbc7ed4abceb24ff0947cb586b6ea78d20e334930cfdfd": "4486 + SC26: SC25 + step-drummer en las pistas MIDI (pad 30: 8 pares de pasos en los knobs, pitch por carril como desplazamiento sobre un destino, velocity por par)",
+  "43ea716e6e6a581a74a5bf47c358f1c7d6937d851c6693804496fb8387079e6d": "4486 + SC27: SC26 + step-drummer en Synth 1 / 2 (macros), LEDs de Octave y 1-16/17-32, knob del paso en blanco, filas apagadas al cerrar, dos paginas de knobs mas",
+  "3dfc7fbc06d7188c7a0e45b3c78a50c5f0b91edcdc5b456071b548afcb93d3f4": "4486 + SC28: SC27 + NRPN de entrada y salida para los parametros extra de drums (MSB 5-8) y Master FX (MSB 9, canal 16)",
+  "d158b68664be82bb06b8b1cb1fe1693d312e6c30d0a0264b66908ade55ea800e": "4486 + SC29: SC28 + motor VA-drum en las pistas MIDI (cuarto estado del pad 27: tres envolventes de decay, ruido, pad 31 velocity a envolventes)",
+  "c6ddb16e7b460df6726e03081b77bfcfc2467eba60dc76009794d1be73141e18": "4486 + SC30: SC29 + Master FX entre sesiones + guardado del proyecto arreglado (prueba)",
+  "a9a6dcaf71bc7745600a2b6d831a354bb29d90f19ce0dc22b69f8fd47e8e0b0a": "4486 + SC31: SC30 + el step-drummer conserva las notas (prueba)",
+  "67e23e3e418594ec3fe01cdbea853ba9a8a3dac578fefe1530b5171e7b2e3595": "4486 + SC32: SC31 + song pointer nuevo en Master FX (retrigger, frases, sin pad 7) (prueba)",
+  "6b4b2a836792a79dd1dc3f2e1559188e3dd989a36f6fc1831db474203ec12c8f": "4486 + SC33: SC32 + sample capturado en Master FX (pad 32 graba, pad 7 suena) y grabacion en tiempo real del step-drummer (prueba)",
+  "74ef1023691b37cbede33787e53750787cd92491e2445ecf865b1b7d7e47f753": "4486 + SC34: SC33 + sample asignable a la fila inferior, captura en la vista FX, K2 por colores y sustituir un drum por la captura (prueba)",
+  "d8fa43d1cf65d94e3d791f8e9f6419d8841fa511058fda0d3c55663a859d248e": "4486 + SC34D: DIAGNOSTICO (NO USAR: rompe el duplicado de packs), SC34 + fichero propio junto a cada sesion en la SD",
+  "41ca9e01f29947040e4dab2c10b23e7b86c7323117be04d93c8a1748fbe12326": "4486 + SC35D: DIAGNOSTICO del segundo nucleo del DSP (volcado MIDI con el pad 9)",
+  "887a6026ddf443b58172ac337c3791abbf492ae97beee3d8201c073a381c6237": "4486 + SC35D.1: DIAGNOSTICO del segundo nucleo del DSP, v2 (volcado MIDI con el pad 9)",
+  "7ce523e79f56f6189c8716960cfe1bce32e8bed062a779212ea76628c20cd774": "4486 + SC35D2: DIAGNOSTICO, mapa de la memoria externa del DSP (solo lectura, volcado MIDI con el pad 9)",
+  "f401d4ed95c365800471157991c694a8da68cdc317fb251279a993e88eda9b2a": "4486 + SC35D3: DIAGNOSTICO, zonas candidatas de la memoria externa del DSP (solo lectura, volcado MIDI con el pad 9)",
+  "c0705a7827e036bd68ef0a46decfcb9d1f6364c4d950de77f84bcf45dc8041f7": "4486 + SC35D4: DIAGNOSTICO de solo lectura de la SD por la API del stock (samples 0-7 del pack, volcado MIDI)",
+  "0d9c322edb5d99962beb42dd69d98c4bf5e94827ac5d95c46f03eb6a573124e6": "4486 + SC35D5: DIAGNOSTICO de solo lectura de la SD, samples PCM 0-7 del pack (tipo 4)",
+  "058093a9f8f0a91363547029deabde89aee11ecd68ab1f3bd0527634ba566f86": "4486 + SC35D6: DIAGNOSTICO, reescribe sin cambios los 21 primeros bytes de un sample del pack (Shift + pad) y lo relee",
+  "aba1091c85775f6e7e00974f984f77eca4094a4dce35d09985484634796606b0": "4486 + SC35D7: DIAGNOSTICO, pads 17-24 reescriben sin cambios los 21 primeros bytes de los samples 0-7 y los releen",
+  "867834b651cb8bd39f34550c8f53971ae3158eca2cc897ee6f2da914cf9ecc50": "4486 + SC35D8: DIAGNOSTICO remoto por SysEx USB (tools/ctremote.py), mas los pads de SC35D7",
+  "aa3425b6fecebf49c1c129b1883d10b936c5a0f97a85da690766201134f8eb15": "4486 + SC35D9: DIAGNOSTICO remoto por SysEx USB + borrar un elemento del pack (tipos 2-6)",
+  "12dce7c82f3c47e68c879107f6d7c47895ecc7a8813b51dce0730fdfc36cd3e1": "4486 + SC342D: DIAGNOSTICO = SC34.2 + diagnostico remoto (SD y memoria del DSP por SysEx USB)",
+  "9a2d4eed83bf5b4babc1aea7f96f414355ae42c25bf48a9f014ddaa0a0b96e3d": "4486 + SC35DA: DIAGNOSTICO = SC342D + borrar un pack entero (no el actual) por SysEx USB",
+  "3eae83c6562aa5e12b2d04d822c97df384b1b126e91eabf68335e5aa2a25fb94": "4486 + SC35: SC34.2 + samples del pack en la SD (guardar la captura con Save, intercambiar dos samples, borrar un pack)",
+  "d45b6feaa0cfe3bee2272918d0e2eab0b0f1ee189610543f2f08c33d67377e9b": "4486 + SC35DB: DIAGNOSTICO, bloques de audio del nucleo 1 al 0 del DSP con carga granular (para el sinte granular), remoto",
+  "0a429c329fb38176223fbf785d692c168c65000576f9e68b46044c0751104a07": "4486 + SC36: sinte granular de MIDI 1/2, Glitch en el pad 31 de Master FX / FX y secuenciador de efectos (nucleo 1 del DSP)",
+  "f4cfad46d7cffda4791eb4d2c1988c01ad44ba144f32cd9bf37d4e18b4ac2ba0": "4486 + SC36.1: SC36 sin diagnostico USB + Glitch asignable a la fila inferior y secuenciador de efectos con los huecos de la fila inferior (un valor por giro, colores)",
+  "f8d646fbb1788a855dfad14894054446e1f156199ae3496e26c951eb7b3d2bf3": "4486 + SC361S: SC36.1 sin escrituras propias en la SD (sin packio ni diagnostico remoto) - version mas segura",
+  "b99b505115c4db3e9a81d7dd1db32722ccc7827f7e7c7cf39af1182a5547de4b": "4486 + SC36.2: SC36.1 con el knob del secuenciador de efectos arreglado (posicion fina, ~16 pasos por hueco de la fila inferior, color del efecto)",
+  "1c2b28785ed4c4ec21dab8cbd16659bdc8da6ff5a0ea374209198c9c56331414": "4486 + SC362S: SC36.2 sin escrituras propias en la SD - version mas segura",
+  "5a13f8be9827d02a8e4dc07123721f23192222a8f4f97bdf0f4c5e132495a87d": "4486 + RC0: primera version candidata (= SC36.2)",
+  "7b20bf336faff2dc0c4133047ddcb702663877605d3a54af36ab758efe5f56d8": "4486 + SC37.3: intercambios de samples sin clic (los ficheros se mueven tal cual)",
+  "26ff69b59a325bfb9b250d7a5d7adeb1f8f65b5cabba24c95802b3fd6d0dec59": "4486 + SC37.4: Duplicate en Preset de sinte / drums, copia entre packs, Glitch doble sin copiar knobs, envolvente sin clic, colores de Vinyl y retornos",
+  "dea625dda36e48ed494839063671996f60d92a889072a52eb72f3fdcd2f68244": "4486 + RC0.1 (= SC37.4): segunda version candidata",
+  "0f1711639a4c640612acdddaedc9c504effe0ed5d67c0b9bb2f6c33169c9178b": "4486 + RC0.1S: RC0.1 sin nada propio que escriba en la SD (RC0S + lo de SC37.4 fuera de la SD)",
+  "2d835b3efee2ec7988bf31831003ea7733f08ce49f3007b93cdca207e2c8eb54": "4486 + SC37.5: sobrecarga simulada en el Glitch (K4 arriba) y LED de Clear al borrar packs",
+  "d09f88383067ce40667a6333fa057f4fcd291299733def5f0a02de50248ee73a": "4486 + RC0.2 (= SC37.5): tercera version candidata",
+  "2710e58f48e796f4737a095b2891c2074fae2d52f7d94075862cc3575d453ccf": "4486 + RC0.2S: RC0.1S + la sobrecarga del Glitch (nada propio escribe en la SD)",
+  "c761dc64417bba4c0740be470d7cc694e4f4b3eaf1632dce5666c84c579b6984": "4486 + SC37.6: Clear + pad sustituye por la captura (Shift + pad vuelve a ser de stock); proteccion de la memoria de importacion y de la vista de la fuente",
+  "976432efddbe146c17922e20a38a76c8c118a48c525d8b12e8efc65f30613f88": "4486 + SC37.7: la copia entre packs va al sitio del sample sustituido si cabe; la memoria de importacion se reinicia cuando nada la usa",
+  "217de3d35c9a3686d305e088483eab3ed0ce443af144a5d5563cea6c48ef3e1b": "4486 + SC37.8: vista de packs: los packs parpadean y vuelven a su color al borrar, Clear blanco fijo",
+  "1960b2d484060b1a56c604d73a711bb91309fb3c23df4f37231296c2b80306b5": "4486 + SC37.9: azul de Clear + knob en drums como el original; Clear + knob en Master FX vuelve al valor por defecto",
+  "569c35175d8e6b9450c30708ed9950f914697c23f79c4300882a2d435c714c51": "4486 + SC38: Mixer, Shift + knob derecha = nivel 100, izquierda = 0",
+  "1482268404c5e8f6736ca5095304ade854267c11db2bf0ccdc5cd686c59cfb12": "4486 + RC0.3 (= SC38): cuarta versión candidata",
+  "1e9a53d15f666b9cc0a12df427e93f10f09463bb45546d00640a731e37c3a524": "4486 + RC0.3S: versión más segura de RC0.3 (nada del mod escribe en la SD)",
+  "6bd58380dd9823ed2d26e785692975d0fa6f404d7f06bbfbddad0149ed9a0278": "4486 + SC38.1: stretch del granular (Shift + K6 tercer modo; K3 = pasos)",
+  "9d6ecebdda41e871472d6997eedafa66e7d8afab250f583df78d70b7cd5dd741": "4486 + SC38.2: captura armada desde Play (un compás exacto)",
+  "767901bc21ea94463405777bbfb1a434688d8c377eb9bd73f612fd02bb27c85e": "4486 + SC38.3: MIDI Thru con modos Merge y Filter (Advanced Setup, Duplicate)",
+  "77b087fc1185649830d526d5f04c17babb517b8721d83c5be9a07f4609fcca0a": "4486 + SC38.4: captura armada desde Play, Duplicate a huecos vacíos entre packs, Clear fijo en la vista de packs",
+  "492c2d1235f98af64099748bd6a3d810948f80f53098d6093d6566dc8d24eeaf": "4486 + SC38.5: Shift + pad 7 = loop enganchado; huecos de patch con el Initial Patch",
+  "2292ba05159362df2f38cbb8489c332241dd8fba42cef65d04431325ed44a659": "4486 + SC38.6: SC38.5 con los huecos de patch intermedios vacíos (0xFF, como el stock)",
+  "01a705a96d58547f287711910dc8f590c3cd23f41877a79c805eaa9593bb2b7d": "4486 + SC38.7: Clear + pad 27 en MIDI 1 / 2 = todos los valores del motor a los iniciales",
+  "6acec1a0ae8393464f6b0be8c4bed325aaa8d3e3c921439048a40b33071e0410": "4486 + SC38.8: patches de sinte coloreados por modo de voz (mono azul oscuro, glide morado) + Advanced Setup sin los pads 22 / 23",
+  "0b5018a85ffaacdf40c19db02981ace229a3c86b9622ba456976f4e7840c378e": "4486 + SC38.9: Synth 1 + Synth 2 a la vez = teclado partido (pads 1-16 Synth 1, 17-32 Synth 2)",
+  "d3cc136c4ade4dbff7a40807d5a789d4b3b8adc3c3c4d15e3b5ff13d3cc94b50": "4486 + PATCHD (diagnóstico): SC38.9 + rdiag para probar el relleno de los patches",
+  "49f17a79534cb1c0836188563ec4a4b793eff31ab5191fa1257015525c50ec73": "4486 + SEQWD: DIAGNÓSTICO (SC38.9 + rdiag + punto de observación DWT: qué código lee un paso del patrón)",
+  "acdc68af7dbe3cd152354682e7141a644c328955a8d202c48ab6329f7daec7c9": "4486 + SC39: random-mutate por paso (fila 4 de la vista de probabilidad) + patches de glide en color fijo",
+  "694b0a09d2abc8d11dd944db42944f9a5651afa05503052a0403dcd35bd157a2": "4486 + BETA1: segunda beta (= SC39): BETA0 + patches por modo de voz, teclado partido, random-mutate",
+  "4c5bbb73b58839550a5cdfaaa35c6888613de55dc49ad1099601fff182e93520": "4486 + SC39.1: patches del sinte propio (MIDI 1 / 2), Clear + pad de página, selector de fuente del granular",
+  "464900cb8f452f5715a505b040048e9e4dc00f8f933a6a13eb9e8553d40b2fb3": "4486 + BETA2: tercera beta (= SC39.1): BETA1 + patches del sinte propio, Clear + página, selector de fuente del granular",
+  "f8b8f764972217e487f86f9c9246716d1c257690952b263632b2068dd2474df9": "4486 + RC0.6: séptima versión candidata = RC0.5 + dos arreglos (LFO del Auto-Filter / Phaser al activar el efecto, blanco tenue fijo)",
+  "59e3cca7142e85c5881ce59c9793a5847c854b93962510307b7179fad6f04dc9": "4486 + RC0.6S: versión más segura de RC0.6 (nada del mod escribe en la SD)",
+  "38a1f4e38a2851103435f5226fcda665632da4fd419212782e0fe3cbe7d51e69": "4486 + RC0.5: sexta versión candidata = RC0.4 + el sample capturado delante de los efectos de Master FX",
+  "fb3c2e4a866e64ad77a22ee9f61ec62981399ef8fb2af7c6f59b3f0a6f6529e3": "4486 + RC0.5S: versión más segura de RC0.5 (nada del mod escribe en la SD)",
+  "67b8426c011be0ccdef087ac265a21c65958091527c108e1f53f32ab05325774": "4486 + SC41: SC40.9 + los knobs de pitch del step-drummer conservan su valor",
+  "f9c8e2ea32c048fa2d6cae1354d01eb5cc7b5f920132f04adf25e91198ac48f2": "4486 + Beta 1.1 (B1.1) = SC41.1",
+  "74f26e9cd1c8575cc6b7d53520b3f39684fe640615be00d0f71e0e79f9205bb3": "4486 + SC41.7: SC41.6 + K3 de drums partido (decay / ataque, inicio / corte) + Clear + pad 25",
+  "2e63828a3f8b88f2690d9e230f295f606954de184e1ecc7ca83414a5d0d40db1": "4486 + Beta 1.7 (B1.7) = SC41.7",
+  "423b09854128f766a1be3d9d119d433485b03d88c41e60b62b97f4e3fc6c8ed3": "4486 + SC41.8: SC41.7 + metrónomo en cuatro estados con cuenta atrás",
+  "edc087da36ab8c17a2314153f8d371805436bf7e1ce74bb5aadf4a90608dbadd": "4486 + Beta 1.8 (B1.8) = SC41.8",
+  "969c40cb989564d027e9c677142b645ac9c236900be83d17f13e511c488558ae": "4486 + SC41.9: SC41.8 + arpegiador en las pistas de notas",
+  "607ee35e0f0e2316001c5564c2b675a53ce3cd208d9b14340cbd3521a8b853ea": "4486 + Beta 1.9 (B1.9) = SC41.9",
+  "ddd77df2573f8d1b5fb15c8580d35528475562988b64e84b609a10f10b5f8a63": "4486 + SC419D (diagnóstico): SC41.9 + testigos del stutter (Save / Duplicate / Play)",
+  "524917a2ebe122fce07505b41a471850ef83ef4574a7a00d939587dd7802774c": "4486 + S419D2 (diagnóstico): SC419D + el culpable de cada retraso en el color de Duplicate",
+  "92fcc0d38bd39d7d636b330c56a77c772b174f1d847401710b94293cc82e082d": "4486 + SC42: SC41.9 + guardado de ajustes diferido (stutter del delay)",
+  "8d606bd71039ce1a49219bace8ad3b9afbbad05ac8128095298cf9584c02e8d3": "4486 + Beta 1.10 (B1.10) = SC42",
+  "4e313be9edb4d2ff34baf44c158b07e8da4b6c98a2d0921d54d8a7b786d810a1": "4486 + RC0.9.3 (R0903) = RC0.9.2 + guardado de ajustes diferido",
+  "285c22041b37a81f67c7955c19818705c8672b0fdd34914077973fe9e5d47039": "4486 + RC0.9.3S (R0903S) = RC0.9.2S + guardado de ajustes diferido",
+  "ddcff651cf666c55bb23d146b05a4f3ae47cbbe83617204ce9dea6554813c99a": "4486 + SC42.1: SC42 + sin relecturas de la tarjeta mientras suena",
+  "d61c786e983edf8bce492d1c116bf6be342cbc364713d4c6c009355e2efacf0d": "4486 + Beta 1.11 (B1.11) = SC42.1",
+  "b95c9b648fb30c2087574bcc061dae60d844ba9be6310fe58219a019b451f68c": "4486 + S421D (diagnóstico): SC42.1 + los testigos de S419D2",
+  "205161dfe22d52bc9bb04df2d4b8356a90ea721270a216024da576c16b94d1c3": "4486 + R0903D (diagnóstico): RC0.9.3 + los testigos de S419D2",
+  "be81af85b1c0be40202be1fefc5847c8a5153c0c1f75df31873eabdd21d92ee7": "4486 + SC42.2: SC42.1 + escala propia (Shift + Scales)",
+  "44a3cc4700071fb83a529d3cb212048322951ca2dd6b0617cbd3cdbbd891189d": "4486 + Beta 1.12 (B1.12) = SC42.2",
+  "4a6ab673ea3b8fff61607b67a2ff6dea8ace00df243967492fe563b0a174c322": "4486 + SC42.3: resolución del arpegiador, gate por pulsación, colores del metrónomo",
+  "f4841675ff5dc822e41467c1b79518be79d4515c615ce8a69f9d9db638dade4c": "4486 + Beta 1.13 (B1.13) = SC42.3",
+  "b282b80ebc629a6763985931180d8857139ca216ef8badb68fb08776efb8195a": "4486 + SC42.4: rollers de micropasos, Clear lavanda / rojo, borrado de automatización del sinte propio",
+  "035215e7584c0eb86a4106955f5437caaca86a29d9e3b93eba48bdb7393145e8": "4486 + Beta 1.14 (B1.14) = SC42.4",
+  "fd52b1b5a04c6158d843735f782551bd9b7691caa29b4bfb6ff6cd0ac9361914": "4486 + SC42.5: arreglos tras SC42.4, sidechain de drums, Preset otra vez",
+  "7b0e0c731ac745a95bfe1eaffbcb968641bdece7a7f223f8d069cff9d4a018a9": "4486 + Beta 1.15 (B1.15) = SC42.5",
+  "d2400ff496942f87b71883b46a5cf615be7baa692d0cc4f6d851eb7c9488b2c0": "4486 + SC42.6: step-drummer, destino de la pagina 2 y toggle pitch-vel",
+  "41ad56af347441e074135dacd1dfc685ad9b5b4bd90e7cd155bdae49307aa800": "4486 + Beta 1.16 (B1.16) = SC42.6",
+  "7321e380b42e38535f8b7469d31bfbb59e817b512ff037bec562704178819ed5": "4486 + SC42.7: step-drummer desde 0, toggles de Micro Step, rollers parados",
+  "71835b0a10fe76e45cb0a18c7ebd2ee0e4ddd6e4e4ec8b0c60810db7668f1f44": "4486 + Beta 1.17 (B1.17) = SC42.7",
+  "ff27a337f733d486d6e44019c176fca0c92e36115be73685b9903cfcdccfa7de": "4486 + SC42.8: arpegiador de los drums",
+  "d8a075e3ad1f864603d96a47c9f25b7881b51411b52df3933a2e680f0159e02b": "4486 + Beta 1.18 (B1.18) = SC42.8",
+  "a608eb5329fcb4d95e12a9f6fdc18ff235f7e55ec69a666560b64ade2cd9caf1": "4486 + SC42.9: el arpegio de los drums se graba",
+  "1bfc414c9b2c1db4ba1fc9b5600b98e75aa9272ba278fc214317ea46718d2f90": "4486 + Beta 1.19 (B1.19) = SC42.9",
+  "8eaa45d492dee434d31b7d85154c3d5bd228691e216c982a47fee2578857567d": "4486 + SC43: Pattern Settings en los drums, arreglos de grabacion",
+  "d0ba51f049447797d69eace9a1b97b47bb1abfd505270c76bbf1f12af6a12d0e": "4486 + Beta 1.20 (B1.20) = SC43",
+  "c1eda34f42968c272943f386032344b1e1829bbcb882d8429023b7578ffc4c9f": "4486 + SC43.1: note-off de los golpes parados de rollers / arpegio de drums",
+  "094557f4f6a577204c7061554136fac2f5b285c641316aa3788356401e6e31c0": "4486 + Beta 1.21 (B1.21) = SC43.1",
+  "94f1aca87a3901fea711be7b1f8b320e6d8c75963c10ad1e12eb9380a318cff9": "4486 + SC43.2: note-off del grabador para las notas del arpegiador",
+  "d89ecf65ff3e0619d97151d6d914457fbc9f8c92907cf431a3ce9b5055a9328a": "4486 + Beta 1.22 (B1.22) = SC43.2",
+  "5bdecb997ed029542a6a7b4f03f25781a0192646ca2ba3b10fca54d3d6d5f210": "4486 + SC43.3: step-drummer de MIDI desde el punto sin modulacion",
+  "47da7f38c383ed975103b932ec3fef10c4cc1d419992a98a226449b4419db1c6": "4486 + Beta 1.23 (B1.23) = SC43.3",
+  "b888d1878f814c79ed5c2273bfdbda4b8d7f493d56f07c04109582da2d95f2e6": "4486 + SC43.4: sidechain por patrones, mute al compas, Clear + drum",
+  "b208d2835b7e6c31a342469746d29c784c4db989a005fc6a40c0d35fd19efd2b": "4486 + Beta 1.24 (B1.24) = SC43.4",
+  "0a1bbf9ae0085c5981695f412b658c08b6fdbc54db061c077ab1487d874d89ca": "4486 + SC43.5: pitch de drums cromatico + continuo, Clear + Synth",
+  "745cb4ab6e537fc2739508a78b78d01354bfa71465bb20f7701e556547944784": "4486 + Beta 1.25 (B1.25) = SC43.5",
+  "b9d0bc65d1f2e4828bd7c7eb371bfe4fec5e6f6a7727b1cb548136c46fccc655": "4486 + SC43.6: modo cue del Mixer, grabacion por paso de la vista cromatica",
+  "4406e3319ec4ace4a0a576396bcacd977997800036fbba2a47d91f3557010810": "4486 + Beta 1.26 (B1.26) = SC43.6",
+  "ef26cab41fe5475ead81f2b491ac3ddc92440f3c6b395be72dc3ebb5836cfdba": "4486 + SC43.7: pitch de drums continuo y cromatico, Clear + Drum, Shift + Play cuantiza",
+  "455c5f038ec6558039b3f9fc5cd53b45f15198f2c292a10c3f673b73acf0edb8": "4486 + Beta 1.27 (B1.27) = SC43.7",
+  "f98932adf8c07f5b010c33fb28bc78262530de9848d5a856c2bcf24dfada6636": "4486 + SC43.8: sidechain de drums con Synth / MIDI, sinte propio guardado entero",
+  "d69b5e5a959e6ca936bd03817429a830d7da1ea5e5b5a56f5c1233325fba33cc": "4486 + Beta 1.28 (B1.28) = SC43.8",
+  "d6a9565a2ba562ebeaaa3f042c50860bbc8878169ef11a30ab026ad9d8245040": "4486 + SC43.9: formas del LFO del sinte propio, DSP compactado",
+  "090ca6a0a575ff41b00de99d4b6f09b9153e1f9d30073cdd913ddf1562dc5035": "4486 + Beta 1.29 (B1.29) = SC43.9",
+  "db0850d2c8b90e90c0094413f3edfcb86c965e1ad24527d59563c724333251ac": "4486 + SC44: modo muestra del sinte propio de MIDI 1 / 2, selector y sample flips",
+  "3cc0b68f0fdc76d068041ea6d4bb761077a84da8e7c6eb1613872ae3d480c1cb": "4486 + Beta 1.30 (B1.30) = SC44",
+  "8093c57e8b67d46e3eb2f3981c6f1ef5ae5681914843c146ebd31162ceb91742": "4486 + RC2 = SC44 (segunda versión candidata)",
+  "77db259bedc8687e2cb544256905055e73f0b7b78c27e4b69af72558ba0bd418": "4486 + RC2S = RC2, versión más segura (nada del mod escribe en la SD)",
+  "03d21f407274f03eedbd20e762a5e9347aa71a04fc9750b4d4b2105398ea59c8": "4486 + SC44.1: el sample capturado antes del filtro master",
+  "c8cec0b7d759a5574513c533334492baa25c60384f17300899eddf050ac5b541": "4486 + RC2.01 (R201) = SC44.1",
+  "c547d6e3c313c0d50e04506633debd17afe6552a6666c04b30ab7785ec42b788": "4486 + RC2.01S (R201S) = RC2.01, versión más segura",
+  "73eafc6cede38b11e9769967eaeab5dc90f1e959cca9e6e05e16a0526d7468f3": "4486 + SC44.2: matriz de modulación del sinte propio, teclado partido con cualquier par",
+  "082945f6c2a150a0dbbd23289d955852e734958bf0a0f4e2e91dfd9e601569e0": "4486 + Beta 1.31 (B1.31) = SC44.2",
+  "9c16279a2be0f3acbd792f106ac3ad90cfe38c20ea9725775c275936c7debffd": "4486 + SC44.3: LFO del sinte propio con el triángulo por defecto y sample & hold suavizado",
+  "a29350b9a3ea69f74aa438a0fc008b206f730430811273f3c59a0f692609e8e4": "4486 + Beta 1.32 (B1.32) = SC44.3",
+  "e1399cdee28e2604fd842b56ed802727396d1de097d401f48026a76e1bc7c1f7": "4486 + Beta 3.0 (B3.0) = SC44.3",
+  "f2d3fe749737ce5ebfcbd51d4235c2cd5f819f6cf5b655d6d1edb4cdc170f128": "4486 + SC44.4 (resonancia del filtro master en Shift + Octave)",
+  "bdc4b21b61409510c91c2e385c46add3f3b8a5445c513eb8c2037bdf82fb0665": "4486 + Beta 3.1 (B3.1) = SC44.4",
+  "76767dd37735e127b110550572a779f47c4ca4b6fd9c8070b716779bfb9c122f": "4486 + SC44.5 (filtro master apagado / encendido en Shift + pad 25 de la vista FX)",
+  "64cd1db79baf713ec779dc0138205f08813eeec44767e8789aec174e7f761197": "4486 + Beta 3.2 (B3.2) = SC44.5",
+  "03626f2325e529e21a3da1d746a9242c4c77b8c28f0971008ad67fa108204a67": "4486 + SC44.6 (el filtro master apagado no se mueve)",
+  "d21604126d176db7a4da7e53275f40c79749612de8771ff208d8d84f98d229c2": "4486 + Beta 3.3 (B3.3) = SC44.6",
+  "4093fa418db3d8a2d279bdb3b7a2950ac0a2682df42f642f39246a77aa496150": "4486 + SC44.7 (granular en estéreo)",
+  "b870d9514a564920fb5c588e2d9398c3300e7e5bd5174e3c3b2e7807eb470794": "4486 + Beta 3.4 (B3.4) = SC44.7",
+  "82c867aeed40d32e432ac5b74aaed46577e87f401f4d10068463aed514b4d24b": "4486 + SC44.8 (LFO a tempo)",
+  "569691e22a285604ebb776464c1fff369358229839287d6c6dc8cff5dd1ad976": "4486 + Beta 3.5 (B3.5) = SC44.8",
+  "6484d0f5559a024c7c46b582965713b6ed12f2d3b2a9e2ab365bc6a63bb58aa5": "4486 + SC44.9: destinos de la pagina 4 del motor MIDI con Shift + knob, guardados con el patch; Record + paso = foto de los valores",
+  "6abb9ffae4fde8fc36622bd303a50f040eaed2bd6af2342d5b30d3b8c536c964": "4486 + Beta 3.6 (B3.6) = SC44.9",
+  "d575671f5b607ae484d75098b713d67e2b053c092071eca9caf86883f2694940": "4486 + SC45: Velocity + Shift + paso = soltar la automatizacion (vuelve al knob); pad 27 de MIDI = fila de motores",
+  "be0ca9e7a903f35c5a4b44fc936c589852cb9095db65448f02bdb1f1348e7f51": "4486 + Beta 3.7 (B3.7) = SC45",
+  "bb687b1ccf3ef5b7207898fb25455c63f4e983f3f6d7d9f1b4748f90fded9c82": "4486 + SC45.1: con la grabacion de los ruteos internos, nada se graba en una pista de notas silenciada en el Mixer (banco de acordes)",
+  "435bc55d472171540258ea253a7f8c945fdcabbf3cf46f2f01feb2232178997a": "4486 + Beta 3.8 (B3.8) = SC45.1",
+  "014c09868c44566585875040e5e6da2fa992702a59f2127afeef8f46b5e36924": "4486 + SC45.2: en el Mixer con Shift, la repeticion de escena que suena (blanco; la ultima parpadea)",
+  "831074dc60113f721f911221d0f0c7cb71ff270fcb085ad06ffbc9f3178bf098": "4486 + Beta 3.9 (B3.9) = SC45.2",
+  "ac45fbaad9ddbabfd0924da65d22282a32f928d9a9f8148aced663cdcfd7e8e9": "4486 + SC45.3: notas largas al grabar, sample mantenido + paso; arpegiador en orden pulsado y con random-mutate",
+  "0ebcf08b3450b6bf4c5acfae2c48e54776cf8f552a8127a06a2d82009b14e690": "4486 + Beta 3.10 (B3.10) = SC45.3",
+  "01974049305f1c94e04b00a04a33cb5b99326c0efe1fb516c68e2de973f1924a": "4486 + SC45.4: random-mutate en el arpegio en vivo",
+  "ea44e18bc816125e134be46f7a27adc6adf3934f6d15c44153e5f64cb2dc28c2": "4486 + Beta 3.11 (B3.11) = SC45.4",
+  "42c812a64c041577ae4d85fd4f8e2ab419e749e113c99eee56dd4dfbf613aa01": "4486 + SC45.5: supersaw en la sierra y triángulo exponencial del motor de MIDI 1 / 2",
+  "55ece086fb6fb614caf7c09bbeeed8af91a9224911080cfbbc299aa46fe5c00e": "4486 + Beta 3.12 (B3.12) = SC45.5",
+  "643d5c1ecf7759bc4dc54ace7a004426ed9240aa9e13a2628ed356eed92ca69c": "4486 + SC46: SC45.9 + el sinte propio de MIDI 1 / 2 guardado con el proyecto",
+  "48205fffa7a284e964552ea5d8b4c45a6dc1b30946ef3bd817c7108636ce3caf": "4486 + Beta 3.17 (B3.17): SC46",
+  "8b12e122c2afb1bd396374ea6099a1c2ed432479899b2c607a1172138f766940": "4486 + SC46.1: arreglo de la longitud fija (LEDs del selector, la longitud en toda nota)",
+  "78e37aeb8511e14e7b9e09df7576b3c674eaf22a6c2dd5bbe52ad71497b97bfe": "4486 + Beta 3.18 (B3.18): SC46.1",
+  "4f4a88dfd2fa82801eddd8bb18f7fc3b2668649dadd432d1821ec1d391408e23": "4486 + SC46.2: modo General MIDI de los drums (Setup: K4 modo, K5-K8 notas)",
+  "ef865a26940b8612430e0e0036e4fe84221f25d9a3daccdaa9b661bdb19908a4": "4486 + Beta 3.19 (B3.19): SC46.2",
+  "1ba755af8691304d87f2a487a0684a694ad68544546b2826730b14ad9475dbe2": "4486 + SC46.3: teclado externo, GM con K4, Jankó, pantalla de acordes",
+  "2428a24ceb1a452edf6183632a73bfe8f0c7578fc620b7bf85800558cb5fca08": "4486 + Beta 3.20 (B3.20): SC46.3",
+  "3ff1a8311a3591154bb866f4a1187836733a5ec026d2e0760a1decb43f12e510": "4486 + SC46.4: el DIN In mezclado en la salida USB",
+  "41c1e50319b06417776df945e885b9e3b44328e9365b87a2ba3ff2227bc105d3": "4486 + Beta 3.21 (B3.21): SC46.4",
+  "efb6df13cdbdd8b547081517e6b11d9b987d7819ed55147a30b1c5f767506a50": "4486 + SC46.5: el inicio de los drums arreglado, el K7 a la izquierda = scan del inicio",
+  "52ab530467802a7b701e67a9b0f4b530973fdb60caad5c15204c383576dffb3e": "4486 + Beta 3.22 (B3.22): SC46.5",
+  "89c993b6455e159e73775dc4875bd017530503fbe7b4ad91f3c293b658e21bd0": "4486 + SC46.6: el motor FM mejorado",
+  "bebf4f17318dd4eedec3d16de3f4b906c13032f02fd292d0d940f0f579918dc2": "4486 + Beta 3.23 (B3.23): SC46.6",
+  "0e67228c15e050c7f37c8edc356176e87b170e88b43955a0b978bdd6e571b973": "4486 + SC46.7: el modo muestra de MIDI 1 / 2 en estéreo",
+  "ccee6121b9858f760be2e8a1400e3f76e12bcedb424899cf1c6fe24429d321d3": "4486 + Beta 3.24 (B3.24): SC46.7",
+  "7191e27088017d9d72f8f4438d383e4d2d339136820fb208fde7e8e67556962c": "4486 + SC46.8: el segundo sample del estéreo en el selector, la duración del más largo",
+  "16e1dd41f2dc8c8c7a1903bca455b77bdec2172c66e881e53378879df5a8bb6f": "4486 + Beta 3.25 (B3.25): SC46.8",
+  "1adec4d25db9a9516959f6c632ccb59c94a2e1b2cd12abfddc46619e62673d55": "4486 + SC46.9: arreglos (la introducción manual de notas, el FM tras instalar)",
+  "5a4c8967c2f4d89f5f0f8bcfe4c72a5d3e976d2914d4a6090ea74f8bc1a485ff": "4486 + Beta 3.26 (B3.26): SC46.9",
+  "f134d2ca60720b071402a084d0f54fd489a6365ca3a0a62d47b08c42e1919cd6": "4486 + SC47: polifonía del sinte propio (oscilador y modo muestra, 4 voces), los lados del sample estéreo",
+  "6d7e69e9f76cb944c5ad0df47c44cf3ca15731175cf847983da4d47cd9ffb2fe": "4486 + Beta 3.27 (B3.27): SC47",
+  "5ef0412627b99221170275b3ec99809c7acbef532f32b3a8d467503a8b9936d8": "4486 + SC47.1: el estéreo (modo muestra y granular) con la ganancia real de la tira",
+  "13af7009af5785cdbcfdd46db43665f5068643d978a77cf0ff092834d11b9439": "4486 + Beta 3.28 (B3.28): SC47.1",
+  "06c8a0d3a1bf4415c1f420fbb2019b0467ae215dc6c9432b9dcd4f9fcb3b4ba1": "4486 + SC47.2: el paso mantenido y un teclado externo por el arpegiador, Shift + tecla = latch, el arpegiador parado al tempo",
+  "a2378b1af41b591807df60e29948e87a27ecd86808ae2db3bfef19c4ee8ec202": "4486 + Beta 3.29 (B3.29): SC47.2",
+  "57603b7aae9eedfc6f2a09e8ea9b3137980c2e5d5fb6fccab696f49e019d5711": "4486 + SC47.3: polifonía también con dos osciladores y en el VA-drum (envolventes por golpe); el DSP compactado",
+  "a61d467625478b8c3993a927cab52ecdd94ddad4848bad00289a8f8702a6c267": "4486 + Beta 3.30 (B3.30): SC47.3",
+  "37da08806c22a709e43496a45a4171870fe6b4e85cfe94bef85fdc61fe450b04": "4486 + SC47.4: FM polifónico (4 voces FM entre MIDI 1 y MIDI 2)",
+  "f16d77ca190ae1e0d6e8ad8c75d8b22ab0ed6a7e91507ccdc3a8607c4c74cbc8": "4486 + Beta 3.31 (B3.31): SC47.4",
+  "7b7e59b9bb0294c0e882d2fa5009eb86c23fefc165a0455ef41f7bf90339a32b": "4486 + SC47.5: modo de voz en el pad 32 (portamento, unísono) + el reloj con FM poly (menos escrituras al DSP)",
+  "65059646ab7dc73cf7b896a8077648b626dec31b21f5dbfca275d7aa2fbcc14d": "4486 + Beta 3.32 (B3.32): SC47.5",
+  "a1c73bd0836e89b85d5219cd9087fb63653ebd55eb3e7028fa052fa8e431c82e": "4486 + SC47.6: uni retrig / uni portamento / uni glide + 6 voces FM compartidas",
+  "02cbadefe6cd7c718db29383891ddf2b7fd3e1d83baae3578d730eefe831a69a": "4486 + Beta 3.33 (B3.33): SC47.6",
+  "636989b0609301d081aea49c58af64c6182bede42f0d48da2c54d0f89ffe5471": "4486 + SC47.7: los modos de voz en el orden del usuario (glide ligado, uni legato, uni always-glide), colores por nombre",
+  "3dbba6e520ec0a49733f0c8fdb2e48d517278e13ff2b61e529fe798786843311": "4486 + Beta 3.34 (B3.34): SC47.7",
+  "0ba8cc428e83a7b9a568c2ee589c23d4c94b0b14b11ca512a3b7e280520abfa8": "4486 + SC47.8: menos aliasing en el oscilador del sinte propio (PolyBLEP en la sierra, la supersaw y el pulso; el wavefold limitado en las notas agudas)",
+  "ab4ca6da4be8caf42a79937826e05773d5c99be188c579d72bf65a530a6f9af7": "4486 + Beta 3.35 (B3.35): SC47.8",
+  "033b97770155fdf3d38ac6e6a141c08729a54ea1b7b699628984fd10553048b5": "4486 + SC47.9: parejas estéreo de drums; el selector de samples del sinte propio con notas y flips (la última nota tocada al poner un flip)",
+  "749244a6d8069b6384681f2796630318e707d773189b38d171baded6752f72ef": "4486 + Beta 3.36 (B3.36): SC47.9",
+  "1a53e1695b4019d2540d3f12bf8667f0817dd55770b4ef4b8cdb629bd9377f37": "4486 + Beta 3.36S (B3.36S): la versión más segura de la Beta 3.36",
+  "5a59fed3cab41bd56f9e489ce4af4cd3a7753f594b705eb55ef8887fc91bef80": "4486 + SC48: SC47.9 + sonidos de partida del FM, curva de velocity, MIDI dos veces = Preset, Note de Setup = arpegiador, Note con step-drummer, efectos por defecto, nivel de las voces en poly, escucha previa en el cue",
+  "2bdba08410d47aa8258dc6c09883a03125c1aa8aee527f21c4c805b65db37f63": "4486 + Beta 3.37 (B3.37): SC48",
+  "e441b13242871add9fe2d3af2244990b0aa2afc57aa2dd27cd66aebfb5dc0bdd": "4486 + SC48.1: SC48 + el metrónomo solo en el cue con el modo cue del Mixer",
+  "5260c452f119c8cdf521f469ddfa4b511a4eebdb8f0a40021bf7a5220db6e90c": "4486 + Beta 3.38 (B3.38): SC48.1",
+  "c2f6c512ff732584a4f981a8d9fc03a6e8c6ac5706c722074349163f7c2e4d68": "4486 + SC48.2: SC48.1 + Jankó con la fila de encima medio tono más grave (Shift + pad 8), el anterior en Shift + pad 24, la tónica en su color, Octave mantenido = una octava",
+  "93e744cae7975c22475dd11809f1e349ea42f49bb5f98d23ca34399c0add51d3": "4486 + Beta 3.39 (B3.39): SC48.2",
+  "06a98f4bfb4afd44f0b59f72e11d8788a52824635ca395ae3700a9fe9ad625ef": "4486 + SC48.3: SC48.2 + el arreglo de RC2.11 (el editor de CC ya no deja knobs muertos al descartar; al guardar sale a la vista Preset) + 128 patches del sinte propio + knobs no secuenciables (Shift + pad 4) + modificadores del arpegio + Nudge nuevo + latch sin colores + Clear + botón de pista suelta sus latch + dobles pulsaciones = atajos con Shift + mantener ½ s una página de knobs",
+  "90d0c45aa5ca09c7e35b48f1a8c04e234146dbfdf684514c607ef73296a523d9": "4486 + Beta 3.40 (B3.40): SC48.3",
+  "af116ac8c01e794685df5c08dcaf965387c1ca9df6fc912bd490d862f2a7c081": "4486 + SC48.4: SC48.3 + notas fijadas en cian con Shift + Shift + paso = las notas fijadas en ese paso + pantalla de acordes al momento y su latch (Shift + fundamental) + octavas del arpegio en arena",
+  "9ae7e7b5f07a85149bf4da502f5ba48c56cba026214455955d1e1c399a2d4135": "4486 + Beta 3.41 (B3.41): SC48.4",
+  "0b5e400ca14b8862f8e3fb9c9ed0258e8a5da1f004a9d6433c234e7103970142": "4486 + Beta 3.41S (B3.41S): la versión más segura de la Beta 3.41 (nada del mod escribe en la SD ni en la memoria interna)",
+  "94f82c71336d5d5068ea2fba296351cb4334a7b5276713375a7da024856abc13": "4486 + S484D (diagnóstico): SC48.4 + medidores del tiempo del DSP (Save) y del pico del sinte propio (Duplicate)",
+  "a61642b129a346c8eb275b49d0ba87e73a747e276278ce5dcad1716bb06076be": "4486 + SC48.5: SC48.4 + MIDI otra vez = Preset, limitador de voces, acordes poly más fuertes, poly por defecto",
+  "d44a5fe4e38bd01361d515231c588bfc13e250aa69a3322ec831531dd7790105": "4486 + Beta 3.42 (B3.42): SC48.5",
+  "9038c6e91d23feec93065e4bb54f1719d3bc500d03d7ef8df7eeee5da69e8e61": "4486 + S485D (diagnóstico): SC48.5 + medidores del tiempo del DSP (Save) y del pico del sinte propio (Duplicate)",
+  "b32e9f881678e5f9941f80a9adf7ccdbaf244cf69026e48a0b3d8d47db38e8f6": "4486 + SC48.7: SC48.6 + sin editor de CC con el sinte propio encendido, pad 31 solo con el VA-drum",
+  "5c6f97a48a3c5bcd260093c3b500449874abb9536590acb74dc7da43b80cb0d9": "4486 + SC48.8: SC48.7 + Shift = botones de pista blancos mientras suenan, vista Velocity con Shift: amarillo = pasos con automatización, Shift + paso amarillo = sus valores",
+  "8c866052ce5af719e7f2c7f36860ccb38f72c2b97f363d977ce12842319e8320": "4486 + SC48.9: SC48.8 + la foto (Record + paso) también en Synth 1 / 2 y los drums",
+  "70d441dd030bd75a645268982702190b432860224c01c7bf5300c100315a0144": "4486 + Beta 3.45 (= SC48.9)",
+  "ab004c3fc1e11d4c4598b5e925461ed06b45b56df7149348efc802cec7332a36": "4486 + SC49: SC48.9 sin el código muerto (2 296 B de flash libres para el carril extra de los drums)",
+  "66a3dd3733617896656ac9502a0200cf28296056e5f775ff23de13c1c9a76e48": "4486 + SC49.1: SC49 + paso marcado = valores del proyecto, knobs amarillos al escuchar un paso, Clear + paso = borrar su automatización, Shift + Preset = el sonido del proyecto",
+  "6df47a66aa849a6152d4e5f26b8fddb65905ae814c7951076933523294159656": "4486 + Beta 3.46 (B3.46): SC49.1",
+  "02f91b095b69173392bacbdfdce40980678ac841760c7fd018fa60febb4d5afc": "4486 + SC49.2: SC49.1 + el carril extra de los drums (bits libres de cada paso)",
+  "3d7a40708935233470a2586abef75502a56b5e2c887c4b14d2ebb398d0ae65bf": "4486 + Beta 3.47 (B3.47): SC49.2",
+  "0c3c12b08cd22b7a6c6f61f35b0025d96b601b5b93e5624b4e85e7c5c3a05478": "4486 + SC49.3: SC49.2 sin más código muerto (920 B libres)",
+  "ce59641d54e0aa6d2ec768375770bc2e299d049af672be31dfd8d8b97fb749eb": "4486 + SC49.4: SC49.3 sin el Vinyl ni el comb de los drums (Digitise K4 arreglado)",
+  "0872a20c22f9882f76e98f7b9363d6c5e00dfb07741783a2aa4fbe749763b018": "4486 + SC49.5: SC49.4 + bloqueos de estado y rampas de los drums, vista de automatización",
+  "2f01bbe2f29228251f92f56c296c141ed2bffb3133b9d59a65d0f77565548974": "4486 + Beta 3.48 (= SC49.5)",
+  "42922a138419890aa18c68a507a8e9e3735041d195b5213e27e0ce63a330ccbe": "4486 + SC49.6: SC49.5 + el paso de Record + paso en amarillo mientras se mantiene",
+  "c6b6d048f364f725ae5c96161a0da85d2511401c94fc78e41c654dcfd1646c4f": "4486 + Beta 3.49 (= SC49.6)",
+  "fb17bf34acb501f89298a753270b3f24e9c6448531c010aa0a3331b5fdbba9ce": "4486 + RC4.01 (R401): RC4 + los arreglos desde RC4 (paso marcado = valores del proyecto; editor de CC con el sinte propio, issue #15; pad 31 del VA-drum)",
+  "a18d5c86e9013891d32087d35d973d67ad7c52ac700ea9028298b6b7204baa96": "4486 + RC4.01S (R401S): la versión más segura de RC4.01 (nada del mod escribe en la SD ni en la memoria interna)",
+  "80288ecdb59117e56cf0955257db2fc20dd5b35d45ee048e7cdbc7d068e68f23": "4486 + SC49.7: SC49.6 + la vista de automatización de los drums completa + los arreglos de RC4.02 + sitio en la flash",
+  "2204945f36ca5fb62423bace8caacfc0b5aa6038b5f619814111a257ee9887da": "4486 + Beta 5.0 (= SC49.7)",
+  "5f646027ec9c7073d7a735c1f9f3db16d0e8729946eaa0e60a8c861388ae76f2": "4486 + SC49.8: SC49.7 + el destello de cada nota con Shift + el guardado diferido como interruptor (sin probar)",
+  "ed09e5d159ac9aff6376a3d0eceb9a6020a3a5582da8146e24994bd3fb30837e": "4486 + Beta 5.1 (B5.1) = SC49.8 (sin probar)",
+  "212f2d414f0a9c4d1638ef590f7fb15f44073f15e0240afe17acff30575e23d0": "4486 + RC4.03 (R403): RC4.02 + el guardado diferido como interruptor (Advanced Setup, pad 22) (sin probar)",
+  "114ff29dbeb39aa9c967e41347bb15224f6bba132714003f65a35e68350b8472": "4486 + RC4.03S (R403S): la versión más segura de RC4.03 (sin probar)",
+  "0687b724fe2496a34105119f1b6b021b49feca5ad8945e0d77a7337f970a3218": "4486 + SC49.9: SC49.8 + Jankó rediseñado (sin probar)",
+  "abf375c63988caa297ac9641c805710e59db342f8d4dca11cd8958d68c8b18d0": "4486 + Beta 5.2 (B5.2) = SC49.9 (sin probar)",
+  "665c734d2db49aad51124ce3c911e49dd980199914ab409eadef2619782a1823": "4486 + SC50: SC49.9 + random-mutate rediseñado (notas y drums), factor en Octave, sweep de la automatización, Nudge nuevo, secuenciador de saltos (sin probar)",
+  "147941ca8635ac8930018bd19bfe4dd4fe548fa9c4345eb819d7a5a7a0a08f76": "4486 + Beta 5.3 (B5.3) = SC50 (sin probar)",
+  "87624c3c495db898dd7b9581dfae3d5488ba71e73d4c548e260159ed1a850278": "4486 + SC50.1: SC50 + octavas nuevas del random-mutate + la resonancia en Octave",
+  "2f7428dc9875aea5bdedb83b02b6101210c21ab6d585c92cb18108ded0358485": "4486 + Beta 5.4 (B5.4): SC50.1 con la marca de la beta",
+  "759164aba99285c20d5a121a7d33e38481c445e3ded1ad8aacd5eedef8258235": "4486 + SC50.2: SC50.1 + los tres modos del LFO + knobs de tipos lentos + filtro, VCA, efecto de fábrica + saltos: escucha parado, pad 27 parpadea, excluye los motores",
+  "7289466fd0de6d7eab37fa8a2a9e7b5d80e9d8d874e91b7c4154bf8585ecff40": "4486 + Beta 5.5 (B5.5): SC50.2 con la marca de la beta",
+  "61d1acb5e96a02895f02f1d19466a032e20011b9abe6a19d72dddcb6cde4f6d9": "4486 + SC50.7: SC50.6 + pads del mutate de drums rehechos (sin probar)",
+  "abd6d34331fc9366a789e201b2cfba73d2437a86e3aac2eeeaa2e4fe36e9a7d5": "4486 + SC50.8: SC50.7 + programas del DSP comprimidos (sin probar)",
+  "584448778a822ef05dcae2f5dec02df875dec3fa6de93c37580bfec9dc5c9384": "4486 + Beta 5.10 (B5.10): SC50.7 con la marca de la beta",
+  "3bcf05738efd3519d17c1389ff845b11fea895b1085a9b79c0cefc38a9c0690a": "4486 + Beta 5.11 (B5.11): SC50.8 con la marca de la beta",
+  "5d7c233f2087458033a19175c625be78086b72ffe99e5a74fe1e923832b5a091": "4486 + SC50.9: SC50.8 + solo / solo flip en el Mixer + dinámicas del random-mutate rehechas",
+  "16a0d72d3b2130a9bd51416be7dae8cf12246a0cfa56e48592047d9539b06075": "4486 + Beta 5.12 (B5.12): SC50.9 con la marca de la beta",
+  "4750d119d0ba6018014112a42cc50d4978d827a5ba33b206dea0863f9e6cd946": "4486 + SC51: SC50.9 + accent del mutate hasta +64 + velocity global (Advanced Setup K1 / K2)",
+  "e6d798147ec3e0a9203e425946b6469c640857441e7a57f894dc80092780aa7d": "4486 + Beta 5.13 (B5.13): SC51 con la marca de la beta",
+  "616db68f0a7769eb48e75546a25d3f362b37f3df94c5eaafd939120276982aea": "4486 + SC51.1: SC51 + el loop del sample capturado sigue al cargar un proyecto / pack",
+  "c5472aaa56f02ec8b739bd6e7d0bc014855d54a4d7b0bd0199f59f2352bb70e2": "4486 + Beta 5.14 (B5.14): SC51.1 con la marca de la beta",
+  "480714281914c6d8592cf0d83cdc2fcc30aa977b53e80fc122fbcdb69e83f3aa": "4486 + SC51.2: SC51.1 con la velocity global en K1 / K2 de Setup",
+  "4f2d1bb4436ec7cd5ff176075fcad7146eb605a7a83dbc8829a2e16629581825": "4486 + Beta 5.15 (B5.15): SC51.2 con la marca de la beta",
+  "bb9bdeedaf9ebe3c19aa65706ce852cbd3b0a9d6f6ae0ffee958f3f7cc0248fc": "4486 + SC51.3: SC51.2 con el bucle capturado que sigue sonando al arrancar el proyecto nuevo",
+  "102f66ce8f5e0c2df173de2b63dadf1ce9937c7d5aa5307a1789c9d8720d6f89": "4486 + Beta 5.16 (B5.16): SC51.3 con la marca de la beta",
+  "fe6ed78e7c8e8381993890ae8a30795be563da808c0c33c5e4d1454757b6c8d7": "4486 + SC50.6: SC50.5 + rollers de drums, LEDs de Sidechain (sin probar)",
+  "adaa47b0c3f861981977af8ccf985a4e16e3af67c6f7cd14af9898ca82153ca7": "4486 + Beta 5.9 (B5.9): SC50.6 con la marca de la beta",
+  "735ca27541df642a0a3b6ebdb430b6c2d9312c7c28211e13ad52ee96673eda38": "4486 + RC4.07 (R407): RC4.06 + LEDs de Sidechain",
+  "a7918f4f5503ee1fc143861eb5b3c380b3bf924f55de8ed80b8a5139a09569d7": "4486 + RC4.07S (R407S): RC4.07 sin escrituras propias",
+  "66dfe527a5cb77fec1f063f5e02575a7d7be3fb0ef7c9f3db4d8f1684301ea9a": "4486 + SC50.5: SC50.4 + solo en el Mixer (sin probar)",
+  "bc2c1e052fdebfe3b85eac2a9e47077afc036578e46d6e707cce6aa9430e43c2": "4486 + Beta 5.8 (B5.8): SC50.5 con la marca de la beta",
+  "422551588d5d7e0f7c7da842fff9497806adb17fd2194522173724e26cc5f14e": "4486 + SC50.4: SC50.3 + acordes con arpegiador, acorde inverso, destello del clic (sin probar)",
+  "5cb71481214e3fe4d775ce8ea83a17869e1c1a2d749087e75492e1e710bf677b": "4486 + Beta 5.7 (B5.7): SC50.4 con la marca de la beta",
+  "df43b135d4a562eadde7050b1adac7eb4b000560cf94df97888ad75c70f04e8f": "4486 + RC4.06 (R406): RC4.05 + arreglos del arpegio en acordes y de tempo",
+  "dcbf6903592f2a9a36e58a69ce551424637924203ea9f8f2980352a85c59a548": "4486 + RC4.06S (R406S): la versión más segura de RC4.06",
+  "79420236a62d85667fcef063b58e92f1604f043baed510ab152d5bde819a25e4": "4486 + SC50.3: SC50.2 + octava forzada en el modo salto, pads 17 y 25 de mutate en blanco, número del factor más corto (sin probar)",
+  "88227652015090de2a50514cb3cf22906a832400a288f32d58c7d065dd7f6a15": "4486 + Beta 5.6 (B5.6): SC50.3 con la marca de la beta",
+  "fb8b3ee77d4a61bab94d5c87ca13af745fc01a30a2481ced908d15d03c69b78a": "4486 + RC4.05 (R405): RC4.04 + los tres modos del LFO + pad 23 tenue de la fila de motores",
+  "431243629211d6eaa4182d0692e478763cfa494a8d0c6c570000481ee56c8a0b": "4486 + RC4.05S (R405S): RC4.04S + los tres modos del LFO + pad 23 tenue de la fila de motores",
+  "b94f5b74438c35cf48b81fbd8cbb9324957dc7933d57dc0cd2e6fa0a7f2d11f2": "4486 + RC4.04 (R404): RC4.03 + el Nudge mueve el contenido del tramo (sin probar)",
+  "90da7a75c839a76fbdc4b38b5c784c7ce5cf1c97d83c8b1421df545461875655": "4486 + RC4.04S (R404S): RC4.04 sin escribir en la SD (sin probar)",
+  "b1e4283808240defcc75a6084d471f74877787eb411a8d5e4ecb7feb8009d864": "4486 + RC4.02 (R402): RC4.01 + los pads cromáticos de los drums graban golpe y tono; el guardado espera al stop; Digitise K4",
+  "6af7fbf99a12366a19d3434388122134e305e64b30b7b4ccc3f97b06b8c57092": "4486 + RC4.02S (R402S): la versión más segura de RC4.02 (nada del mod escribe en la SD ni en la memoria interna)",
+  "931ecbbf97914dd0a34dfcbc8adcb37db6c22a77604c4b071ba8a5a9f358d84f": "4486 + Beta 3.44 (B3.44): SC48.8",
+  "0e7f6d3791878b822e94953d0d2cafe17111dd340b21bed9e0635be657d943e3": "4486 + SC48.6: SC48.5 + Synth 1 / 2 ya no callan con un acorde poly del sinte propio",
+  "aa308c9d20906023783dd29d55c194f4746cb13b13e1d7d4f98eaf06c169e3c9": "4486 + Beta 3.43 (B3.43): SC48.6",
+  "23a9c2a366994aa3ddb44e96ed26d77e94bf6adbf3c8c8b54910196bac516eb2": "4486 + RC4: la versión candidata 4 (= SC48.6: RC2.11 + todo lo de las betas hasta la 3.43)",
+  "311862c48aea09da40ab05bfe383218a92f66459742ee7e8a015e8438207f94b": "4486 + RC4S: la versión más segura de RC4 (nada del mod escribe en la SD ni en la memoria interna)",
+  "518f8c0f63457b660b000ae84e67a3787ca0c53f0c908d135f8265d1d2dbf3e6": "4486 + Beta 3.43S (B3.43S): la versión más segura de la Beta 3.43 (nada del mod escribe en la SD ni en la memoria interna)",
+  "38c594c6a754d76516f78d6e86200800afbbac8915395aaa086671b9b974d7cc": "4486 + S486D (diagnóstico): SC48.6 + medidores del tiempo del DSP (Save) y del pico del sinte propio (Duplicate)",
+  "a31e4c814e418fbef60a8b1b44fecaef8115c6bcc438d40ab86aabd5008a1a24": "4486 + S494D (diagnóstico): SC49.4 + la ITCM, el núcleo del DSP y la subida de samples leídos desde el PC por USB",
+  "71e1c2607b0759e329f4913b597bb330f98437ae4556b9a91b8a56eed9d8053e": "4486 + S494D2 (diagnóstico): S494D + una rutina de 3 instrucciones ejecutada desde la ITCM",
+  "0755891492888dbd029870fd94179cf62c7a60e618677583462c05eee916b408": "4486 + S513D (diagnóstico): Beta 5.16 + voces FM de prueba en el núcleo 1 del DSP",
+  "fe7163d07de87f954e438bb2f4833c3f62b00e8b5573e02a41f42dcae8f82955": "4486 + SC51.4: las voces FM del sinte propio en el núcleo 1 del DSP, 6 por pista",
+  "2f755a22d0b7db1f3123ddf8de2ef3c54544ccf524f824b5fc246b2d189ab688": "4486 + Beta 5.17 (= SC51.4)",
+  "552cd17922068accb19dff0a85fec1fada5b67c2ff056680ae46f717b2164f0b": "4486 + S514D (diagnóstico): SC51.4 + el mapa de memoria (núcleo 1, núcleo 0, RAM del ARM)",
+  "68a5aa62b86155374640ebe21f4fa607a55be8071686572b7b53cd0a1111877a": "4486 + S514D2 (diagnóstico): S514D con el núcleo 1 en MS = 1",
+  "6e21ef9a86bb4530f129b2fb515ee6089932051a54bce638d5edb090fa1fb2aa": "4486 + SC51.5: SC51.4 con el núcleo 1 del DSP en MS = 1 (8 K de programa)",
+  "5778a291487c683cd82b677a41dc9a15c530e0bfdbb28534a8c810005064bbc2": "4486 + Beta 5.18 (= SC51.5)",
+  "9a2bc0c855440531c726490e4f7b8c4c5a0873e3f38cdc704d4cdddc1b2e79b4": "4486 + SC51.6: el step flip se elige desde el patch flip",
+  "781605a7b6d6ba84df56ebe515e4c79dd46072cf48aa1759bde436cbf45f0749": "4486 + Beta 5.19 (= SC51.6)",
+  "5fd9f2de6953fa67254c2202fbd0c8d796c267ea88b285ba4a8afe0f8860f85c": "4486 + S516D (diagnóstico): SC51.6 + copia de las ondas Nova al PC",
+  "5f795c5a168fde22593bea27d268cdfaa37a6339573619b5108aa3e8f3b73940": "4486 + S516D2 (diagnóstico): S516D con las órdenes en X:$5FF0",
+  "3d11cef4d081fec827597622bb72c3fd63857fe219975079ea751b46a8b694bd": "4486 + S516D3 (diagnóstico): S516D2 + borrar (del)",
+  "b29909bf72eb5dd9243b178507e0eaeaf5d30adc3a650206a4eb344946d8e36b": "4486 + SC51.7: SC51.6 + FM de 8 operadores",
+  "879e1dcf9b8d7e7ffc16a84658c9639c506b9b099db6b0ccf22cb2fe7a6d3dd4": "4486 + Beta 5.20 (= SC51.7)",
+  "1cd028153541795d73ec0213c74a73dd8c3d5fd26a531a980b9df62648b54f9a": "4486 + SC51.8",
+  "0329fde6cd823ecf7db681f2750df5822c9fa5dccbc9e2ce43609083fef0e43f": "4486 + Beta 5.21 (= SC51.8)",
+  "4fd33b2ce7bf631153cb4f2074965d3936fe8d5359f6b74fa99f24ba1c291758": "4486 + SC51.9",
+  "1d1134fed34c2f567cc3b4f2ff2f22efbccb8e3ede65bfdf5a44905533f7b147": "4486 + Beta 5.22 (= SC51.9)",
+  "07822f01f157084c608a4a07531f7a78e5ec3cdd286ec0d6ac7b5eff014d048a": "4486 + SC52",
+  "19f30921883c1aa718185c114f05cbd5438a437975acabad685aa2bd0c2fb3e6": "4486 + Beta 5.23 (= SC52)",
+  "1cb92350fc5e90522a2ad2ec68cf0c00ec92f8def00d45c242a4c65b8ee2f3ce": "4486 + SC52.1",
+  "a73f4ebed56dc50debe553870d5081e6c0ef0826ba75af3136d9dbaa50c4cd9d": "4486 + Beta 5.24 (= SC52.1)",
+  "5163c345783642b83fbf4f5a5f1dfeaf24d4771b3f24b13556643f26bd852c00": "4486 + SC52.2",
+  "0563fc685c64a24663a358e10440b9025e48b44608413f6e133b06d90897057b": "4486 + Beta 5.25 (= SC52.2)",
+  "6b0f3a768d0ffd1fc5f1ccce68085b97c40ac78db4da0adfa718d5c6833108c8": "4486 + SC52.3",
+  "b7f6f8e05497ae25cd007c1c2f69066dcbf8b1570c36886d049a36d177888c85": "4486 + Beta 5.26 (= SC52.3)",
+  "2bccfaf8845a846c267f31d4b345f72c6b9788cf3443b3cdb8a1f72deb0fe166": "4486 + SC52.4",
+  "760252eb7712a0e6f4ae3b1b841de1b12797ace5799bf17662548e58b537b8de": "4486 + Beta 5.27 (= SC52.4)",
+  "ba45cadeed47a8c8056bfeddaf196fa7775197619c24ca2eda70e66ca2646e15": "4486 + SC52.5",
+  "ef5fab584eb57185073282a4d980de2366a212505cd9904ad11ac72b0f312ad3": "4486 + Beta 5.28 (= SC52.5)",
+  "c81aa56bc207a69a1fce4694e822c97567d48c6c738ef3ad9bb8124755f46566": "4486 + SC52.6",
+  "15eeed961c49608e3cee4c9365e3b20f11b9b622be452cb732e30bea91e1499b": "4486 + Beta 5.29 (= SC52.6)",
+  "7cdc92bd0a2e4532bcab5a775dc958e0de0f03f4502d3eaa55d8eb7d4e390326": "4486 + SC52.7",
+  "c9c420bdaf631e0391b8618d2e8df99764eb2bdfac80c7cd3ca77e72951c8031": "4486 + Beta 5.30 (= SC52.7)",
+  "79bc9ac08ec3fac82aeb579590197e242e57f0364e9bc0063af9345be75adea3": "4486 + SC52.8",
+  "db1913ff7b42b202440260272da206492bb4c726e88d5c791ce9ac1f6c48c3b0": "4486 + Beta 5.31 (= SC52.8)",
+  "9ac8a1150b5399e25769a96135a46a0b80196a7eeba7dd61cc19d7334b960ca5": "4486 + SC52.9",
+  "a9e5248db8d3b77cba70220290cf7acb936e5e50a19683e938dcc0103e1f839e": "4486 + Beta 5.32 (= SC52.9)",
+  "3e2c0d278c6303f8664c1b02d13ea984a54231d5a10bef2383535efd805772bb": "4486 + SC53",
+  "0b22fddc0aad2631852a4761f29cfd1cc75faaefaeb7c399f2ff4e0b729b4b42": "4486 + Beta 5.33 (= SC53)",
+  "9ac08ae64f672b449a1defdc38f3a6ebc995efbfb732e7d2206c834aa7da42df": "4486 + SC54",
+  "22cae45b9358837eb2677aac0043bc08b2662e8d21bc9333f151fee82ad8a569": "4486 + Beta 5.34 (= SC54)",
+  "34ff26349b3c64fede5e797e15c010bc9127f413d4c07da34cda017894181cdd": "4486 + SC54.1",
+  "1c4c02c513df145359aa1fd8409486d05e02689039baafeff7ec539e19f85dab": "4486 + SC55.1",
+  "aa9f75eb13e7bffa1dac333e81d591238ddc9dcde24d8b41d5e60960a98a22f0": "4486 + Beta 5.36 (= SC55.1)",
+  "b97e48287004eb93559a989f3192912e1fc65531cf90eacfe3c7fe05b329cdf6": "4486 + SC55.2",
+  "89bfa4cef7e75b6553a17665cff0be0cbd7eeca9b86e2d165d846bdf1cbc2621": "4486 + Beta 5.37 (= SC55.2)",
+  "543a3e2cacd0140c90f79385539b70713c3d468716df1c0861b39413380a4ca9": "4486 + S552D (diagnostic: Beta 5.37 without the voice-mode colouring)",
+  "2f10d26d0baa7c1c68673b753139c8beb67502a9a537530f76d8f0c07022cf53": "4486 + SC55.3",
+  "5cbcce6e736328f6d7c6a6e7339ccc0a4c2ff5e6981ef4a49228111e95983a18": "4486 + Beta 5.38 (= SC55.3)",
+  "12fe7da5574892a5cc4a3eeb8df5b7bcf309394c6d03a7708727613998d6aa86": "4486 + SC55.4",
+  "560a514c204c14ab05b8e18326535574af9213c233abead53eff4cac5b57cfcb": "4486 + Beta 5.39 (= SC55.4)",
+  "d1eca24a1a3021b6c0f5391d57bae21fca21688716d4080561a9fd5cc0238024": "4486 + SC55.5",
+  "778d68ddc91ac27da5022a0ddcdada65ee075128304e999c2e709e37021c438d": "4486 + Beta 5.40 (= SC55.5)",
+  "239cdebc639440fe8401e6052ade2634260aedc0e07958b2be52e5803e3f2360": "4486 + S555D (diagnostic: Beta 5.40 + clock witnesses)",
+  "92af2ab16be780361d773a9962cafb5ce701d16c03f9b8e09f6549cfa994efba": "4486 + S555D2 (diagnostic: S555D + Play in the culprit's colour)",
+  "ebea5f397f96c518e130ddb5db67d9204968a969c835c512ad1f874e8b533dbe": "4486 + SC55.6",
+  "6c083d5db69f8e704c51f1e66be0f11fdd40e50363870bd1e791d08e5211ce92": "4486 + Beta 5.41 (= SC55.6)",
+  "3ce4dd46fed84489becae318c09bc748fd52a00420c9549caed8b0020dd874df": "4486 + SC55.7",
+  "c3110bf5b5e60bebf76eddd17018020f14b193028818d9c1345dd32476dd8cb2": "4486 + Beta 5.42 (= SC55.7)",
+  "5d5491c6a9ceb76d3c85b363601002627c79d0fa24d5b9d4baf78deb391d9627": "4486 + SC55.8",
+  "600139d1376ed8e9370c1b664936fc4abc98d750192c0a4c4e9f34f56696b5cd": "4486 + Beta 5.43 (= SC55.8)",
+  "05f9c6391148c76ff515865db82a4d36256a1ae1dd58766e034600f1150004e4": "4486 + SC55.9",
+  "499f8e322898146bc5e0c706d82e3a9e7ca22d9a70f97d0ff7c7c9c622433766": "4486 + Beta 5.44 (= SC55.9)",
+  "6e7a8506f2c9946ead938ba5829263011013efa322fa6d4fb8c121c7f815ee06": "4486 + SC56",
+  "a284c38f68c04c14b867fc9a02cc8e602905e8aee56639f8cb4ebfcee89f2f51": "4486 + Beta 5.45 (= SC56)",
+  "47d872ffdd1e4d87bda7c6d0cb3f4952236b4db810abcacbb26b6f477e827ccf": "4486 + SC56.1",
+  "ca9b6b134562fbf9c9b7d797b03e59cee63d087232e098d1f3c18776e09d1d3e": "4486 + Beta 5.46 (= SC56.1)",
+  "0aa0b5a2cf14f06d2336f0d1bdc1eb2b51db1239c9f35d0b220eb88c64f7e619": "4486 + SC56.2",
+  "f3c3c0a7113e91ca10ac94455491d597ce80d06e3f419ddc24b9f99e0c6f1f24": "4486 + Beta 5.47 (= SC56.2)",
+  "77180213ee4bc79fccfaef2bbe27ac3174fcf90d304253d93d33f04f0bbd98d1": "4486 + SC56.3",
+  "23cb29f904c66f7623bafcdf2c19643dfc7c9297c7b95e87bbbb51248511c6c1": "4486 + Beta 5.48 (= SC56.3)",
+  "9366da783d77acfa1317e639bbcc2d65fe1d5c1f05b82c0c37c1aa27ba1607fb": "4486 + SC56.4",
+  "f781e1d999e952bd7e11533caa5bb4293a61ea2a3e410244bf81701b7a139ff6": "4486 + Beta 5.49 (= SC56.4)",
+  "e3b13f1162b0fdc27314ce081cb2a804e6e9f313fd93b03f785f642adb252345": "4486 + SC56.5",
+  "56c108dd0bc8b9d9f142c5d0c23fb16f6c32160489c77f275358621cfd22e442": "4486 + Beta 5.50 (= SC56.5)",
+  "d518c5b85aed3d4a3a2c4b688b38370877717ef6b7723ad7f4eb3f9eb6016615": "4486 + SC56.6 (black box)",
+  "3f5f6c37e21c5d14fc9e08a9392a6513af7e41bcefe23bdfdb29e0012d6bfa76": "4486 + Beta 5.51 (= SC56.6)",
+  "d843624df3fc381a7d1240afbaf48abea5a794b12dff93ae9fe7b62c155581dd": "4486 + SC56.7 (knob hold, fix #22)",
+  "f8a3eb71f1dc7d337869a7d1363871bf5a2c31bf22ba948b6d51488c01abe84c": "4486 + Beta 5.52 (= SC56.7)",
+  "4cfe9b4a119708faa33625adb4b499c510e3a7d9b89e53e10b53b86c53872c5f": "4486 + SC57.2 (step flip random pick, drum pre-listen flip)",
+  "93ff6a4b61f5c1412f0d1977fb69a4147fdc4b45fa6475a4d28e67ba10be18f0": "4486 + Beta 5.57 (= SC57.2)",
+  "b007de782d8d4a8fad4fb5ced033352fcc078932d2c2fbb5489026e72f488e2d": "4486 + S557D (diagnostic: DSP external memory)",
+  "3b7c090fc63d67f1430b5bfbb0f4ff744e01dd9a3196d92a06fc377a835dfbdf": "4486 + SC57.3 (extra lanes, Duplicate + knob, no FM instruments)",
+  "8fd25ca9f978aad9cb918b653da72fe2a49023807100cb674cffd229ec333d23": "4486 + Beta 5.58 (= SC57.3)",
+  "77653ab50196e71857cb53f3dfcfd0d1efd9e2bfda86511c69c2e52f5d8c87d9": "4486 + SC57.4 (chains of pattern groups)",
+  "459440657939377c3d5d22a7e8d80e0e9f09c867a7f20d9d2980325bd30299bf": "4486 + Beta 5.59 (= SC57.4)",
+  "7f90638cb9e345d08173f8063f53c0d65280b93542c070b22ce64639847f6b42": "4486 + SC57.5 (Clear + Duplicate twice = the saved pattern)",
+  "5c66aa5ddd8f891df468b02c957fb8f20b98a1234f35d4cabc499613d990a04d": "4486 + Beta 5.60 (= SC57.5)",
+  "bec055061b2ba6611b80834beb19e92333e2a59f4bec033ca1d24a9e4f5d2745": "4486 + SC57.1 (Master FX hold, morph attack)",
+  "988db9eb0841d358d61a494d71f044c61900d36a0e55e45c9b82eae8e127a23e": "4486 + Beta 5.56 (= SC57.1)",
+  "2d33f18004c6d6c1538cdf3f44ae581b63026941fd235aed82455cc178d92c4c": "4486 + SC57 (one morph at a time)",
+  "557a0c79ec9304035c28f00f7861874bc5fde4b52bdd265a4b57a033cad46bde": "4486 + Beta 5.55 (= SC57)",
+  "34a5c26ca279f1581df60521ccd287ca50fcecc304f264ca4c37b8a78112c11e": "4486 + SC56.9 (morph entry hang fix)",
+  "065b0bafb7096f17ea7457c04972daafa8f673963132e161e3eb2273cb99adb5": "4486 + Beta 5.54 (= SC56.9)",
+  "927969850bd21b51b8d304cd0adfb314e0712ef2eca4e5c2a7f5ac954adb6c62": "4486 + SC56.8 (knob LED, black box v2)",
+  "4c87135fc75866b83ca6dd0739af7b72266cc77d270d6ea97309436f6f110bd6": "4486 + Beta 5.53 (= SC56.8)",
+  "8ac93544cffd62f4839afc2a7e1fb97048659b2616dc994f21e009fa43dde8ec": "4486 + SC57.6 (arpeggio on time, capture kept through a load)",
+  "f93dfef6ed99406df5473ae6ccba1c3187ea3605a8cf1a24b1a4bc2c143b0cb0": "4486 + Beta 5.61 (= SC57.6)",
+  "d73ac709e50338baefd94dcbff4102637558dc1e1cb11eaf8c34eb8f06f8d921": "4486 + RC4.12 (arpeggio on time, capture kept through a load)",
+  "ebab1aac553dd19f8732f193a14d0eb23e99adbf94ab9e2a6a6b42f7620f8271": "4486 + RC4.12S",
+  "07e147b2c5da7e5c0e0d0a9b25bb5bf751e07bdb7ddda13fe9a77a9b4638b107": "4486 + SC57.7 (fix: SC57.6 hung on Play with the arpeggiator)",
+  "a52390e7fa16ecd3d65137e59f347e126c290819a12ed1a108a66bb4f6d94c35": "4486 + Beta 5.62 (= SC57.7)",
+  "56f8f20415fa98895ac46975eb32e2fbc1825f231a5caf2c1101d27f612a2e14": "4486 + RC4.13 (fix: RC4.12 hung on Play with the arpeggiator)",
+  "18d6df5ac98511dda1eee735155ab4fd4484991e4e242c77d759332f948df1de": "4486 + RC4.13S",
+  "dd5180a85f10831bb036d249a1199cc4063f970801e8cac7a4fcca416d35d6d5": "4486 + SC57.8 (the 2026-11-14 bug hunt's fixes)",
+  "f9e46ddcd3fece487e14a782d3741e8b5bce45f94e4a2145accc4063ddfcc2c3": "4486 + Beta 5.63 (= SC57.8)",
+  "85f0d09844e481f04ae594e240e7d28f3788e2f1670f260b7054df8f91b59408": "4486 + RC4.14 (the arpeggio slaved to an external clock, the capture's STATE after a restart)",
+  "b3195557bfbf1a1c57e92e7b6a6febdcd3e63f97cb33ac224e4cd83d04dcb992": "4486 + RC4.14S",
+  "ef104bf687323c0c022cb5857fae2b0338d82354de4a4f761ebf5d5d6339d288": "4486 + Beta 5.64: 5.63 + mute del secuenciador de efectos + arreglo del cuelgue de las cadenas",
+  "ddc65e27ca6dc9cc86ea7dab9f6883447823401e60647602c1c2907b50168ffd": "4486 + SC57.9 (= Beta 5.64 con la marca SC)",
+  "032887251d5dd78f7e33cec988dbe80b44675d5b1cc6a5242a2a46b876abaad8": "4486 + RC4.15: RC4.14 + guardias de la ranura 7 de la vista Note de drums + recortes de SC49",
+  "cf487e5654fe1475bc0eeee76ed4f46473d676bf4e08aa75d55d718eac5121c1": "4486 + RC4.15S (sin escrituras propias en la SD)",
+  "2c180ed6cc94fe3f893e4913fef8e10e54fd82239b9f27bbba4f2e736c774217": "4486 + S579D: diagnóstico, congela la caja negra al cambiar las vtables de las barras de velocity",
+  "3381d93d84c7b1d448780979f1e25bed1360d73dc417492b024f19d8fa6acdba": "4486 + S564D: diagnóstico, Beta 5.64 + watchpoints DWT sobre las palabras corrompidas",
+  "00ef8ab3c282f8e8f75a79f62cb6dd4dd8c5cd8c111f0c3be47b356ad847cc20": "4486 + S564D2: diagnóstico, Beta 5.64 + región MPU de solo lectura sobre la palabra corrompida",
+  "f9df8ab84cdb9943b7119f47b8918356d696a845efbb021ff955150fb0cf7d0c": "4486 + S564D3: diagnóstico, Beta 5.64 + volcado de los DMA al cambiar la palabra corrompida",
+  "abd07f836c5ab1f302b06d9d3f40946bff4c4440aa1fdf4f20568c9d7b91a302": "4486 + S564D4: diagnóstico, Beta 5.64 sin el mapa de algoritmos FM + lectura en vivo + MPU + DMA",
+  "ae64fd54b760b0a399ed23400e0438d86617666389186b7fc9f1e217e02bb2ad": "4486 + S564D5: diagnóstico, Beta 5.64 sin retener knob + lectura en vivo + MPU + DMA",
+  "cc9bb0be87bf0c233e84a6b4e8ad07b1b9fad1e9b5c78472dc6934e86633d4ad": "4486 + Beta 5.65: 5.64 + arreglo de los pintores de pads que se salían del búfer (cuelgue de cadenas / Record / Play)",
+  "85fab377a83ef5a98ab485a1368e3b0120e907293ad4358b5806c7a1ba854148": "4486 + Alpha 7 (= Beta 5.65, marca ALPHA7)",
+  "fbcbcd4eb1f749b611f0ea6cbf868e6c7022bac8d3752939a75fb61983fa28d2": "4486 + Alpha 7.01: Alpha 7 + Save violeta mientras la caja negra espera a leerse",
+  "2fbc20650d617b3aa5ccd626aa80de09e7a77c48cf01b7736b2de77674abdea1": "4486 + Alpha 7.02: Alpha 7.01 + los datos de cada patrón siguen al patrón que suena",
+  "eb4eadb68d0b7ed824dbb7d5303b9e0ad8f5a929f891548a98701e3f3d1eedc6": "4486 + S702D (diagnóstico): Alpha 7.02 sin el mapa FM + lecturas en vivo (rendimiento)",
+  "3efee3d669a230c9c1a8bcee4f918d9d3dc4db349879e966ee3405f116dcc0d4": "4486 + S702D3 (diagnóstico): S702D + la caché de instrucciones encendida",
+  "c2ee287775f26ae32da58307e63bd769792d43571b58895fcd27f8525c97109f": "4486 + Alpha 7.03: Alpha 7.02 + la caché de instrucciones, sin entrada externa en Synth 1 / 2",
+  "eeab370de45c4d29d4c64d30fbce20101ca353fdc472b4aaa0162bd980a135f4": "4486 + S703D (diagnóstico): Alpha 7.03 + hardware por USB, contador de ciclos, muestreo de tareas y el vigilante de S579D",
+  "981bc2940e6fcb42b307102c9bd6d2abf62434aced62e4b2e0f9cdef8d2cd41f": "4486 + Alpha 7.05: Alpha 7.04 + FM a 4 ms con 4+ voces (menos escrituras al DSP) + arreglo del aviso de cambio del FM",
+  "2d6fb2c1b431aced95718365a13aab0fc685cc6bf68c5d8b2eab790fcfaf3707": "4486 + RC4.17: RC4.16 + arreglo: Shift + pista con su página abierta vuelve a su vista Note",
+  "642d0b5909e6d59dd437b113de56640b9eb61af0b3fa5a80fde28fb28b0d6c15": "4486 + RC4.17S: RC4.16S + arreglo: Shift + pista con su página abierta vuelve a su vista Note",
+  "c3ece4981936f9e790064b15297d3e4ad24a5281f0de5dc7940a73897ec49d5f": "4486 + Alpha 7.07: Alpha 7.06 + 1,2 KB de flash libre (llamadas comunes compartidas)",
+  "23eaa125d2ab051afc299cb1423f637b9215cc048a0fd5536876f26c22c3bdf8": "4486 + A7PROT (prototipo): Alpha 7.07 + pads 15 / 16 del Mixer (grupo de solo, mute flip)",
+  "45767a627f151af78e5b65f2edf81db05b234aa2b57446a50980acfc376b7a80": "4486 + Alpha 7.08: Alpha 7.07 + secuenciador de pasos en Master FX (efecto mantenido + paso)",
+  "742a6092cdf50a13cafca3d5dbfd4697f0d9006702bfeff89042d25f2f945cd4": "4486 + Alpha 7.08b: Alpha 7.08 + los pasos del sample en amarillo en el secuenciador de pasos de Master FX",
+  "0b7c8627a82aa8fcb4388d1aafa3e407be77706ea7ff1079a04eb712141f13a4": "4486 + Alpha 7.09: Alpha 7.08b + pad 8 mantenido = la lista de algoritmos del FM (Shift + pad 7 ya no)",
+  "259e77c9c215210a28bbebc9b89bdaf25bf304440a67b5ffe103e652f28f147d": "4486 + Alpha 7.10: Alpha 7.09 + liberar un hueco de la página 4 borra su carril en los 8 patrones",
+  "487ed55b215d103b2cb0d3501176c107d4a0fdfda7131d8560107dd5d60bbe27": "4486 + Alpha 7.11: Alpha 7.10 + un pack borrado apaga su pad al momento",
+  "be50ecae75d07ff76866f3979ed3bc84aa7f7e25b2005678aa12d1219569a9b7": "4486 + RC4.18: RC4.17 + un pack borrado apaga su pad al momento",
+  "9dc213079c05205841dcc2f2ff2aba62d454bcc2267dbed22b44bb0f6c650de0": "4486 + RC4.18S: RC4.17S + un pack borrado apaga su pad al momento",
+  "9cbbab27084b41976a1648cb9d1f66a9f2c56db8e367436d531d3a72f61a9f28": "4486 + Alpha 7.12: Alpha 7.11 + Save, pad vacío = guardar como pack nuevo; arreglos de la caja negra y de la pregunta de borrado",
+  "8c69dea5104ded822b8e5ca39d433b4f7c9a37995fcce9789330e7f0c7f51371": "4486 + RC4.19: RC4.18 + la pregunta de borrado de packs se olvida a los 5 s",
+  "bbe10eee3a5189f459b4b31e0a5a70d9e2ad27999d6f38eef5f8c3e292b2ae15": "4486 + RC4.19S: RC4.18S + la pregunta de borrado de packs se olvida a los 5 s",
+  "555b444ae093e61d9fd75320f68c4df2ed35f81cda6b08c18468a211fbb97775": "4486 + Alpha 7.13: Alpha 7.11 + la pregunta de borrado de packs se olvida a los 5 s; sin violeta de la caja negra al copiar / borrar packs",
+  "0c7ee67c0caef05b1b7fae2fee467a084cb38382425bdce3af39cd772cdc0a6d": "4486 + Alpha 7.14: Alpha 7.13 + un CC 27 en el canal 16 ya no cuelga el aparato",
+  "cc514800d87b8c863ea5aac026c3328cadda50f21bbefc589c74a43a41d309e9": "4486 + Alpha 7.15: Alpha 7.14 + vaciar la caja negra ya no reinicia el aparato; sin falsos bloqueos mientras el panel espera a la tarjeta",
+  "368804f7695b28445d51e1ba43c0313dd994e0b1f07d1ba4a7eead0dcf91526d": "4486 + Alpha 7.16: Alpha 7.15 + el arreglo del cuelgue de la 5.63 (una pista fuera de su cadena) + vista de macros global (Mixer + Patterns)",
+  "bb4b3738d9c47d859662d3ee23d5f6ffc13b46977400693948b7c322c50dcbb2": "4486 + Alpha 7.17: Alpha 7.16 + vista de macros global con nivel, reverb y delay (pads 9-32)",
+  "a45e6af44f118257b696102fc4290e9e777edd97932e5097ec99db6ceb3200b0": "4486 + S717D: diagnóstico = Alpha 7.17 + lecturas de memoria + panel por USB, sin el secuenciador de pasos de Master FX",
+  "aea51f2fbd84377928a0789442e8a23c80e9ab19257db5f42ba2e54a5a85aaa7": "4486 + Alpha 7.18: Alpha 7.17 + LEDs de los knobs de la vista de macros global más claros",
+  "261ab0ca4fddf42aae2a5166cf148e08be7f0e3d8ea5becf80c7918fecc6da17": "4486 + Alpha 7.19: Alpha 7.18 con 1 KB más de flash libre (código repetido en bucles), sin cambios de uso",
+  "121e1cc32ef708d5df9c5cb28e6b5ca62bb2ae78c6b949a7f8d27528e471637d": "4486 + Alpha 7.20: Alpha 7.19 con 204 B más de flash libre, sin cambios de uso",
+  "9ed9f02edfd3d1a70369cb8553c681b4b4e4ea15556d3a1206191098a7addfda": "4486 + S720D: diagnóstico = Alpha 7.20 + trampas en el código del stock que parece sin usar + panel por USB",
+  "beb82e947fb5f92ce872726b275bcf5178bec5254162779cd980d5fa75a6b7e3": "4486 + Alpha 7.21: Alpha 7.20 sin el modo de unidad USB (Easy Start); 2,2 KB de flash libre",
+  "3997318f3e240f1f07c24d92456e2bd4c0bb179ed110d52250a81c8b76b3057b": "4486 + S721D: diagnóstico = Alpha 7.21 + trampas en el código del stock que parece sin usar + panel por USB",
+  "5c56fbfa3e424fdc55a5f4aa4a986d66b280c40b56522adae1639129a24fe7e2": "4486 + S721D2: diagnóstico = S721D sin las trampas en el código que el arranque alcanza",
+  "e6b02d2619038742725ceede17cb0535ee9356a2942b1fdf1b877506c680bb99": "4486 + Alpha 7.24: Alpha 7.23 con 428 B más de flash libre (código repetido en bucles)",
+  "b4eac797f17588e89cbc78feb7c5509972fc7b25f84b15878bec3e37da05b979": "4486 + Alpha 7.25: Alpha 7.24 con 112 B más de flash libre (persist19 en bucles / tabla)",
+  "b59c006e6a821dc13d62a3dcaad58328d3b66285752da2ea2917313a129d142f": "4486 + Alpha 7.26: Alpha 7.25 con Easy Start apagado de verdad (solo USB MIDI)",
+  "2c33e27b3238cecd987b259d7dc93889df1071bff3758a6888bb6ec189ce251d": "4486 + Alpha 7.27: Alpha 7.26 con el song pointer a tiempo (sin reloj perdido en cada salto)",
+  "8939af881a043215775101bb47f8a7ae2295ef192f7f667a2c90bcdd5e02dde7": "4486 + RC4.22: RC4.21 con el song pointer a tiempo",
+  "c6edd9a8c3a0d556498b9cbcb835deced17a4f042378d6701d5ad93ca0c75193": "4486 + RC4.22S: RC4.21S con el song pointer a tiempo",
+  "3cfdcc4187c3ded17ba4975b010d174f0e9b856a5134d73f7116a91228caf284": "4486 + Alpha 7.28: Alpha 7.27 + páginas de secciones del sinte Nova en la vista alternativa de Synth 1 / 2",
+  "9e6b3b76be97e045758d974dc65949fb4e2b7101a2bbc5e2062b53d93bbddf8b": "4486 + Alpha 7.29: Alpha 7.28 + Macros 2 (Shift + pad 1), Clear / Duplicate + knob en la vista alternativa de Synth 1 / 2",
+  "72b0370f9215c6ad95793c335c97ad5dbfc1cfca817d7fd9a7e398d7d3558354": "4486 + Alpha 7.30: Alpha 7.29 con los knobs extra de Macros 2 guardados en bytes libres (la 7.29 pisaba el bloque FM del proyecto)",
+  "dc17499dac8431a91c3c84e15856fdd4980a9e1320006e635e97f95a5fed2411": "4486 + Alpha 7.31: Alpha 7.30 + Shift + Mixer = Master FX",
+  "b62df7031b39ab9d1aec4d7fd6db204fd1cb5c6bbd8b7ced694a94eb54339717": "4486 + Alpha 7.32: Alpha 7.31 + pad 1 + knob frees, assign / free hints, Clear + knob back to the stock",
+  "ac2d70b56cea9c26d05a003ed7e4048811d3d76d2a317b1abffabde2b03c4ebe": "4486 + Alpha 7.33: Alpha 7.32 + pad 1 + knob borra los cuatro destinos de la macro",
+  "ed5ea37ac42412ed56723e96b7d5b28cc59b58122cd8d6cd0518633ac24e1986": "4486 + Alpha 7.34: Alpha 7.33 + knobs de Macros en el color del sinte también sonando",
+  "d9ee8894217d7f55c27217bc59ff7b41a5bbdac69b819550670ec0078536d4ff": "4486 + Alpha 7.35: Alpha 7.34 + Duplicate + knob prefiere una macro libre a Macros 2",
+  "af42b240a6f8b4aa163db37532d03e429c73761f59924406e638b48cb2e76853": "4486 + Alpha 7.36: Alpha 7.35 + la página de sección sigue en las otras vistas del sinte (Duplicate + knob también)",
+  "4a403b24b252eec2e654e973f089889273823894d5ca4609ee79e7726dea5a80": "4486 + Alpha 7.37: Alpha 7.36 + pads 1 / 9 / 17 / 25 = las 4 ranuras de la macro, ranura elegida + Duplicate, editor en el pad 26",
+  "6bdc4ac080d454401612d47a91de55adb056774bb6a93b7dc957cc247d860556": "4486 + S737D: diagnóstico = Alpha 7.37 + contador de envíos del programa del DSP",
+  "3507603baa8e174db20f6d6c69a7d5162c58f0feee62c342acc09130ab184ac1": "4486 + Alpha 7.38: la 7.37 sin el modo de prueba de fábrica (3,5 KB de flash más), sin cambios de uso",
+  "26f2c06e84f3c56963749ee48d74282b4cb98d6ab0d529d9a03960006bf50064": "4486 + Alpha 7.39: la 7.38 + el morph de Synth 1 / 2 mueve todo el patch (arreglo)",
+  "d7ef656a9af2e4a7af7a32b3609ee6f2daac57518d1c2b240a07065d621dd7bf": "4486 + Alpha 7.40: la 7.39 + los osciladores del morph en cada fotograma (menos ruido con el LFO)",
+  "6dd5279a7f89a57d6f3b87b5dae5511541f8a50734b140ce1dbb544eccfc253d": "4486 + Alpha 7.42: la 7.41 + carriles de automatización de Macros 2 (Synth 1 / 2)",
+  "cc777a122e0cf27fa28017460a81585a88f6bea69f18af08cb98bc87e782ade1": "4486 + Alpha 7.52: la 7.51 + segundo destino en los knobs de Macros 2",
+  "ba8e3ceed7f4b413c9f84c7f2b0a224f808c5db8c55aa5c1f1a4cb6c4b14c67e": "4486 + Alpha 7.53: la 7.52 + deshacer (Clear + Duplicate) y tablas empaquetadas",
+  "4320900607a7d23de57aeeee8678d7ca658185bce54cfd3ea1c71b5e8a357c1c": "4486 + Alpha 7.54: A7.53 + latch que sobrevive a la escucha del patch (issue #26) + USB → MIDI Out (Advanced Setup pad 24, issue #23), en el código muerto del stock",
+  "91bcb34485402997b66ebdb56b096fd993276320295771f61299eaf7a408784e": "4486 + Alpha 7.55: A7.54 + VA-drum: barrido de tono x2, clic por velocity, fuente metálica en el extremo cuadrado de WAVE",
+  "ba7addd4935b36411ce2566f7f86998202a77137f1e2e6ee77e56d6a749366c6": "4486 + Alpha 7.57: A7.56 + Clear + Patterns / Mixer / FX / Projects / Note (recargar de la tarjeta / vaciar, pregunta antes)",
+  "bb1b697a65dbb3a948e1eb3389068729d1e672907b7ccc0f9b43298a1a130bed": "4486 + Alpha 7.58: A7.57 + Clear + Patterns deja cada pista en su patrón editado (7.57: en el 8)",
+  "97170b832d1ef3350e0ac578854586716f9648f5c4ea23ea8d36a3a1c90687be": "4486 + S758D (diagnóstico): Alpha 7.58 + lectura de la RAM por USB (nombres de los samples)",
+  "5cfd242cb08d869c69420215bf753cefbaa85fd427e0adc642e0eb02ec8a2664": "4486 + Alpha 7.59: A7.58 + colores de samples de drums (etiqueta ~X en el nombre: vista Preset y pasos con flip)",
+  "e24b4687a24768af055e19a27ac78130daf3c188f9267a3b6bcb947ad02323c5": "4486 + S759D (diagnóstico): Alpha 7.59 + lectura de RAM y DSP por USB (128 samples)",
+  "dc2fe0049236fdc96a4ec4918ccb539600db47591fcf73419d564349c275f3c7": "4486 + S6WD: diagnóstico = RC6 + vigilancia del TUNE de MIDI 2 (DWT)",
+  "8f18b2ca8f2aa9c3beb586a7666b78a1d3b1778efe6f26ad5e20d7a1f7b0586b": "4486 + RC6.01: RC6 + arreglo: valores del sinte propio fuera de rango a 0 al cargar (el tono agudo fijo)",
+  "7c57d5004c2983426311fd8d422def15d23510a6117a2f3d587a7e1742c5405f": "4486 + R601D: diagnóstico = RC6.01 + lecturas por USB",
+  "28c9ffbaaa3665f1ac67f699ab812aecc20c65c00232366eea3e81a7ab8ca7bc": "4486 + RC6.01S: RC6.01 sin escrituras propias en la tarjeta",
+  "518e64635e2ca2a7832fcd5838a070e1db0f965a4f8323406bc87b1eebf67284": "4486 + R601M: diagnóstico = RC6.01 + lecturas y centinelas de RAM",
+  "4d1aa6b951ab3f8194c82072bbaa3788dc5a3ef408afdd4488d5909805d20fca": "4486 + Beta 7.60: 128 samples por pack (fase 1)",
+  "d899ecfa50f69f833840948c3c3bcd010dbd0028a32109d98e80155ab23b1cc7": "4486 + B760D: diagnóstico = Beta 7.60 + lecturas / escrituras por USB",
+  "a803079925521220411311f846355b73c750770e817de77375ccb21ffa23c627": "4486 + Beta 7.60: 128 samples por pack (fase 1)",
+  "80fc0129d2565810857ad6165f045ead8d2d478165c5366eacec3e55cd05230d": "4486 + B760D: diagnóstico = Beta 7.60 + lecturas / escrituras por USB",
+  "fad315fbb625fb3a57d108356d0a75eb46599799a6764cfb0f5a14a79db7942c": "4486 + B760D2: diagnóstico = Beta 7.60 + lecturas / escrituras por USB",
+  "a5b7c6ebdb10d89744bc0383fc86776ba4c1ad6176cb7bfa09d80b1139f7a877": "4486 + B760D3: diagnóstico = Beta 7.60 + lecturas / escrituras por USB",
+  "b9a1881eca245a27bf4821373586f969b839496e232994073ccf8a299f3dcf85": "4486 + T760A: prueba de arranque (Beta 7.60 por partes)",
+  "0257b3e3bd34beef305bd40d6ffab4904f0f22b056a81e65f4bf82434cb00fe4": "4486 + B760D4: diagnóstico = Beta 7.60 (nombres en la ITCM) + lecturas / escrituras por USB",
+  "07d83843d9ce1d9701320e5bc47143c2d16bbab6deee5ee837eb953eea2ced04": "4486 + B760D5: diagnóstico = Beta 7.60 (nombres en la ITCM, samples 64-127 en los drums) + lecturas / escrituras por USB",
+  "fc942410397830649fabf06805031be26a7701e0eb8860030e0e9ba5d6f46a11": "4486 + B760D6: diagnóstico = Beta 7.60 (nombres en la ITCM, samples 64-127 en los drums y en el secuenciador) + lecturas / escrituras por USB",
+  "6e66a7d21608e18a8b19c738d1ccd216f3f920e84459886850e278d830f75bf9": "4486 + B7.60: Beta 7.60 (128 samples, nombres en la ITCM)",
+  "ec6afcdb262df3618e1130ea5465a69844a27cf778397de8feeaf6609b0d18d4": "4486 + T760B: prueba de arranque (Beta 7.60 por partes)",
+  "cf3774fd051130781cc079c59a203fd5dea41b0155810edb812a6bb80c1ba866": "4486 + T760B: prueba de arranque (Beta 7.60 por partes)",
+  "fc8837acbc5111326d05683d7a0debbb49bf63b7044973e438a2c966d716ea59": "4486 + T760B: Beta 7.60 (128 samples)",
+  "93f00085226d7fc2962b80dcd7ef5224f6b851b489ce225f0c686522d20e33e9": "4486 + B7.60: Beta 7.60 (128 samples)",
+  "f506fb3ce7888e026b3fd2a714a9738c62cea362c7ee2b7c7fda3b42b128fb59": "4486 + T760C: Beta 7.60 (128 samples)",
+  "70407b2aa92f9c97c171d1454ed810f10ca9049b4386a3977c60ae8f3ca5f59d": "4486 + B7.60: Beta 7.60 (128 samples)",
+  "1116a310eda7c902c1b8fc488b3f10fe1592f74e070a6971b80372e6549e05ea": "4486 + RC6: la versión candidata 6 (= Alpha 7.59 + arreglo: la nota fijada no la suelta la misma nota de la secuencia; Save mantenido 2 s = captura del tono agudo en la caja negra)",
+  "7d0d0af5fbf38a339312f178159841b17d3f5b3dd04648b530afb76a98c1ff7b": "4486 + RC6S: RC6 sin escrituras propias en la tarjeta",
+  "5c229bd6fcaed27a603f13c8e060ba9d27811e9943929d888b6f7dec9dd2b427": "4486 + Alpha 7.56: A7.55 + Shift + Play = fusa (micropaso 1 o 4), otra vez con Shift = semicorchea",
+  "d9766e6c948971d032d7987838076247144e92fe995c595c545202a15c145545": "4486 + S753D: diagnóstico = Alpha 7.53 + trampas en el código del stock que ya no se usa (2,6 KB)",
+  "acfe85668bb0ac502afcdb600785c1d66ac1d160b4d7ec03bb2cc612a99bb992": "4486 + RC4.24: RC4.23 + una nota fijada (latch) sobrevive a la escucha del patch en la vista Preset (issue #26)",
+  "f90a07a148044be0a660812477cc6e14297c611ffe721d556c1d0bfd3e432ab7": "4486 + RC4.24S: RC4.23S + una nota fijada (latch) sobrevive a la escucha del patch en la vista Preset (issue #26)",
+  "82cd14da84076b146abbb1210cdf1303f7c1a56688cc90293ae092efd3a6419e": "4486 + S752D: diagnóstico = Alpha 7.52 + lectura por USB de la memoria compartida del DSP y de la RAM del ARM",
+  "d26774a659fb6946d530653602004bf829f152d6a6da1d03b4ea55628d8a4c0e": "4486 + S752D2: diagnóstico = S752D + centinelas en la memoria compartida del DSP (copia por bloques) y en la RAM del ARM",
+  "bb111682d90922b686b2934987e9c669c7ae518be29b1895450fa4195ce034ce": "4486 + Alpha 7.51: la 7.50 con el EQ en lima y el chorus en limón",
+  "f02e9bde08624d463587d327f0b3d313381355ab8e545f6a33d70884e049bdb1": "4486 + Alpha 7.50: páginas de Synth 1 / 2 como las del sinte propio, capas Shift, matriz en colores",
+  "b2ec1f380589b70850f592a5cd70c9e168cd0b391c78d4e2357e53641255e92b": "4486 + Alpha 7.49: la 7.48 + colores por familia en las páginas de los sintes",
+  "ff5d97acdb5576534e2595b83864d00dc8bf1f322a66606c1430a101ac506ad0": "4486 + Alpha 7.48: la 7.47 + la cuadrícula de la página 2 se guarda con el proyecto",
+  "e2e8578994145c6ae6c109febfe72289bbf6257bc6d14eb8c4bae24aeacfe319": "4486 + Alpha 7.47: la 7.45 + página 2 de la vista de macros global en cuadrícula (columna = knob = pista; filas K5, panorama, K3, K8)",
+  "634f6d28dc38da218e90ab02af5881c59aabae978afb69452b1eeb286e2221c9": "4486 + Alpha 7.46: la 7.45 + segunda página de la vista de macros global (Octave; pads 1-4 = corte, panorama, envolvente, FX)",
+  "a13236ff98f63f495f8bf6144913dbb25a737453ad037a8e97abc4b362759948": "4486 + Alpha 7.45: la 7.44 con el flip del pad 15 encima de un solo",
+  "b9377472ae38ef44f44a34eb589af6fd6a23748872d5ce2786b5b2cbbab695df": "4486 + Alpha 7.44: la 7.43 + Mixer: pad 16 = un solo modo de solo (toque = grupo), pad 15 = flip on / off",
+  "f92e2b28931e7c5c10fb7359dd98b06e807ad754d3ddff689a27873c99eece20": "4486 + NORFXD (diagnóstico): stock + órdenes para leer / borrar / escribir bloques del sistema de ficheros interno",
+  "7e6af783ddd42d2235d1554a1707a92104504692b3160bebf6798769bdd8ede0": "4486 + Alpha 7.43: la 7.42 + el firmware en marcha ignora una instalación (solo el bootloader instala)",
+  "071838c3b57727b9fd5e6323b921af4eafed56b1bfc8ff650fe5a02d3c2fbaa4": "4486 + RC4.23: la RC4.22 + el firmware en marcha ignora una instalación",
+  "dfa295fd77ac2f98175575bf756bae9daacacad6024d116a89d1d6a979c341c0": "4486 + RC4.23S: la RC4.22S + el firmware en marcha ignora una instalación",
+  "028a2370cf66d18df2e285078342102091658df629aff985a0196afb37c36a7c": "4486 + Alpha 7.41: la 7.40 + K3 del morph bipolar (derecha libre, izquierda a tempo)",
+  "d8083676fccde350f095463b1b9b7a12f29f08ff20e8ddb07c2d94e813b878fc": "4486 + S725D: diagnóstico = Alpha 7.25 + trampas en lo que queda de la unidad USB + prueba de la SRAM de respaldo",
+  "1c14dff61afb06ba51b54a70e1dca4dbbcf7fe267bda03d55d195f9a0ad71029": "4486 + S725D2: diagnóstico = S725D sin trampa en el DeInit de la clase de la unidad USB",
+  "abb35ad5c10d69834678220804d57e94e5e7f52d54365bf02da77ac4527509a0": "4486 + S725D3: diagnóstico = S725D + Easy Start apagado de verdad (solo USB MIDI)",
+  "8669ce01e082d3e78244b4af12b40aa975011d5b417dfb8e7556a63ce185ee37": "4486 + S725D4: diagnóstico = S725D3 sin trampa en la entrada del transporte USB",
+  "e59a079c74ce0e96add0ccef89fa42324b426409aea4e30a5e27bdfb7b338939": "4486 + Alpha 7.22: Alpha 7.21 + Clear + pista = el sonido del proyecto; Shift + Preset = el estado inicial del preset",
+  "4443c017438575491510f76e71f7c7e31963a635c480585334884b1c875e980c": "4486 + Alpha 7.23: Alpha 7.22 con 88 B más de flash libre, sin cambios de uso",
+  "8911cd481f84f81c170190a2039a206914d68a220fcbee34140feb871c797c6b": "4486 + RC4.20: RC4.19 + un CC 27 en el canal 16 ya no cuelga el aparato",
+  "e671d30248ccd705ce512382846c62c48dc3e3075fb5f247046091616bb9d325": "4486 + RC4.20S: RC4.19S + un CC 27 en el canal 16 ya no cuelga el aparato",
+  "4276d183802b2187775e910f2369b05d0c50a48db85df4ae2998982888be082c": "4486 + RC4.21: RC4.20 + una pista fuera de su cadena ya no salta a un patrón 9 inexistente (el cuelgue de la 5.63)",
+  "d378f598502ec34991fd687003f968531b6068aef204837a667a28ac5a963a17": "4486 + RC4.21S: RC4.20S + una pista fuera de su cadena ya no salta a un patrón 9 inexistente (el cuelgue de la 5.63)",
+  "181a79edcd4d4b37a95e6bce4b68318fba08a4ab55ce4de18969da011bd0440a": "4486 + S714D (diagnóstico): Alpha 7.14 + vigilancia de valores imposibles en los patrones + anillo MIDI en la caja negra",
+  "9d4f2ba7cc205cdd11d373846d43d5c357f589bd247d4bd606c3315ebd574b6b": "4486 + S714D2 (diagnóstico): S714D + gestos del panel desde el PC (prueba de estrés)",
+  "9899c5bb60061420e2b02ab8c6e0cc35ff12dab0ac66512ab683b81305695772": "4486 + S714D3 (diagnóstico): S714D2 + pausas del bucle principal > 400 ms congeladas con PC / LR",
+  "7a90429caa43e9e00653dd4c1c2aa59a3f53498a7080a0ee06b913ec06ad91dc": "4486 + S714D4 (diagnóstico): S714D3 + vigilancia por hardware de un 0 escrito en 0x2004FAC0",
+  "bfce3e0c5f42e5bf82f4ecdef85be9759d9a61510f014273ccf1c881ad4b963f": "4486 + S714D5 (diagnóstico): S714D3 + vigilancia filtrada de toda escritura en 0x2004FAC0",
+  "d8140b9d6fe92cb1233fd662986da0ab06a38f7450e6fd92d1c90f80746689db": "4486 + S714D6 (diagnóstico): S714D3 + la caja negra se vacía sin borrar el LR de su cabeza de LEDs",
+  "abbc873bc0b66181eb8d3b20ff2d350afabd4b2c8fee3acea17c04e1da802259": "4486 + S715D (diagnóstico): Alpha 7.15 + patscan, sxpanel, lectura de memoria y pausas > 400 ms guardadas",
+  "bececa8f2f2e07897bc15ffc4f742b520dd642d365e7af766be298af3741ad3e": "4486 + S715D2 (diagnóstico): S715D + vigilancia DWT de las dos palabras de la corrupción de la 5.63 / 5.64",
+  "64edd5f68b202348360f4d8b1767bb53da36f84bfe1ed734ce603c916d7f7e56": "4486 + S715D3 (diagnóstico): S715D2 + captura de un paso de reproducción >= 32 (tools/stepcatch.py), sin patscan",
+  "58a2cb528b55b04144d17fd4053711f3f760c1a936aab2bfe327defa8b8806df": "4486 + S715D4 (diagnóstico): S715D3 + el arreglo de c_pcnext (patchain.use_rangefix)",
+  "608bbd85b86ee2fc09b2f7f83bb71842366c6c234a9fac1376542d52532bf727": "4486 + Alpha 7.06: Alpha 7.05 + arreglos: los carriles extra con su propia ventana del DSP (XL-9); Shift + pista con su página abierta vuelve a Note",
+  "3496b5a317cf44c789df7aaf83fd882cda63e980288fd44ca590eac3b5161a95": "4486 + S704D (diagnóstico): Alpha 7.04 + hardware por USB, contador de ciclos, muestreo de tareas y el vigilante de S579D",
+  "eeac1e55c8c2b38fad8824ae615d66a00bcdb3b0ce17529fa1ba36d44d81ede0": "4486 + RC4.16S: RC4.15S + captura sin reproducción a medio escribir + arreglos pendientes",
+  "a652c1e7797bb944b1e8b114dc459aa7e8d58102c64f2c74c80048b23f121ad3": "4486 + RC4.16: RC4.15 + captura sin reproducción a medio escribir + arreglos pendientes",
+  "c0d850d44c786ad68a4dfa023ae6a28e054875e877d66b9ff7aecb9b9ff889fa": "4486 + Alpha 7.04: Alpha 7.03 + overdub del sample capturado (decaimiento 0,7) + arreglos pendientes",
+  "f0f1bd4f3714580686c80830fced8e516f5f6c825796b441eb4dec0858968dfe": "4486 + RC4.11",
+  "85a8aa61ac25092ea2b7153b15dbb072133e5e80349000a0ca06fab50b9e14a1": "4486 + RC4.11S",
+  "b1752264903cbe7b393162ef39fb3091ee7515f411392de323756210e91499ff": "4486 + RC4.10",
+  "30c83a2ca71c40fcea6465244a8a65fd12c99127791481e2bef99813f75de548": "4486 + RC4.10S",
+  "2605b9e185343a4678e30e3a73e78731925c9079e97de6e4929a93502eceeff6": "4486 + RC4.09",
+  "2a712322663cf95041ec6ecee22c81d01f795c7fb20d2fb060cbba74d12b5410": "4486 + RC4.09S",
+  "1a0ecfd4262bea91f758631593d722d63bd5e9552d66d75bf1f5a21e91e192f7": "4486 + RC4.08",
+  "cd7b799968e5bbd87f17ba9ee103d4db2847dbbc7573f0bcbd941f5f4b4d9d09": "4486 + RC4.08S",
+  "0b514ad7fa332a15a9ab342790850b7711b5c27af5d0ce87c6992ccfd4fc1dff": "4486 + RC2.11 (R211): RC2.10 + el editor de CC ya no deja knobs muertos al descartar un cambio; al guardar sale a la vista Preset",
+  "d5f751b80857c3ca959f2aac40fd838f2d494772d189de42dada8fa026f7d1c5": "4486 + RC2.11S (R211S): la versión más segura de RC2.11",
+  "fb19cba966dc755019c7f31c167dfc5df9d2b620b5291f564de98db3c8719ef1": "4486 + R211SD (diagnóstico): RC2.11S + la herramienta remota por USB (ctremote.py) para leer y reparar el pack de la memoria interna",
+  "6d81f07c5282c3f994f1ac7f1c93704c5a3012d3acc2f8d61ca9496f9b586254": "4486 + Beta 3.37S (B3.37S): la versión más segura de la Beta 3.37",
+  "a620adaf1b3c8186119e3eca8042b995b5453d232fc57a1e9d07c2f89584cd16": "4486 + RC2.10 (R210): RC2.09 + el arpegiador parado al tempo del proyecto",
+  "fef59c5b63a4786e00fbb3bbabf87340e1513f5784a38326f90ac720aab2fb3f": "4486 + RC2.10S (R210S): la versión más segura de RC2.10",
+  "fad712fc90aeac6537717edca3023239d969e539f11e525a8c5dd09764e4e0c9": "4486 + S47D: diagnóstico (lectura remota del DSP; = SC47)",
+  "61279389118af5caf6cc3f4d96f59b9ad0c5513f99dee58114c8f5f10c7da490": "4486 + S469D: diagnóstico (sonda de los lados del estéreo; = SC46.9)",
+  "ee3f140ab8d447371409f4cd6cdc2c2485c4a81f8c764e97bf041681ccd69fcc": "4486 + S469D2: diagnóstico (sonda de los lados + el anillo; = SC46.9)",
+  "389df973300e0078c087896801791795483ea8d3b973d095e6717ea34708853e": "4486 + RC2.09 (R209): RC2.08 + el inicio del sample de los drums arreglado",
+  "f79de43f827be824f455826818c7ec6ad6bde9e4189d9747b0c372c1732c2d51": "4486 + RC2.09S (R209S): RC2.09 sin escrituras propias en la SD",
+  "18bd511f00d10fa52fc2a2e1363f15372ca5129fb9865599d1a795d278a4894d": "4486 + RC2.08 (R208): RC2.07 + el teclado externo toca el sinte propio",
+  "5cae0ccb2d56f0a55ad2e892e46a7fbe64edba55ca9319fd6c0dc471f19cefaa": "4486 + RC2.08S (R208S): RC2.08 sin escrituras propias en la SD",
+  "44cb3da51ebe2fe8d756075d9511877115106f8da7e3bc3e3372e9500ba07794": "4486 + RC2.07 (R207): RC2.06 + arreglo de la longitud fija",
+  "2371c41f227623cd4adf1a8bd802e3cf1564dddc4ebf03bbc736f586b3c8d54e": "4486 + RC2.07S (R207S): RC2.07 + solo lectura en todos los packs",
+  "cbf3486a8e8da0720ffde2955fa22a41df098f31f6f44b3bd5582551be0ce889": "4486 + SC45.9: SC45.8 + los destinos de la página 4 en los pads",
+  "a56a21032452956fed31797172cd2286de1d00fe43a0bd54fbed3ddb3cc4b6f2": "4486 + Beta 3.16 (B3.16): SC45.9",
+  "f078529e31f4dfeac089c73a0ad23111713fb28acab3bd3b2a82c80d0f38f899": "4486 + SC45.8: SC45.7 + arreglo de la nota colgada + knobs de otra pista en el teclado partido",
+  "b6ddb8f5a9cc9b20685b82251484d71f35189d367e75f5849d7b6540c7b2627a": "4486 + Beta 3.15 (B3.15): SC45.8",
+  "d37ec28232a1a2b3edb950a9546863cec6fa4a5587db3847a35336d5dcecf0e4": "4486 + RC2.06 (R206): RC2.05 + arreglo de la nota colgada (dos pads de la misma nota)",
+  "465f44da016447d06162c30ba402e1667d2834bb5b019d2bbaf2cae3f8a8d766": "4486 + RC2.06S (R206S): RC2.06 + solo lectura en todos los packs",
+  "73bd91183b85aa3127277a6f01f671edbffd2dde225b5e1537152512d5126769": "4486 + SC45.7: SC45.6 + arreglo del cuelgue con la escala propia",
+  "ed3e527f3830429825f57abead306dac35bf92e8dc778fa9e8d0d411a8f2a351": "4486 + Beta 3.14 (B3.14): SC45.7",
+  "4fd74b577fdbf6001fabbbc2da00b93ec3e35b2949af18dfc661b6409821f458": "4486 + RC2.05 (R205): RC2.04 + arreglo del cuelgue con la escala propia",
+  "dff2a9f4e4f7ee1b491527f070632a8ec62e2af7f28563aa018e234b7ad39cc3": "4486 + RC2.05S (R205S): RC2.05 + solo lectura en todos los packs",
+  "de0ae4a2eb98b2eb68068670918fc3bf0ec0f71728a83ed8079e2550c9c225f7": "4486 + SC45.6: FM de 4 operadores en el sinte propio de MIDI 1 / 2",
+  "73890089d6b74de061c0756d50b1e6ce00dcc88057f2b2d44311cb17a26e02f5": "4486 + Beta 3.13 (B3.13) = SC45.6",
+  "3d410abaee239c5dc46b23d32a26f8a98174a4142c66e46a1ad5dc9f3d2c928c": "4486 + RC2.04 (R204): RC2.03 + notas largas al grabar + sample mantenido + paso",
+  "86e4459ea8a0603fb4d4bb147d493a5ceffdbb9df2c0af90bbe384ae1e53ff67": "4486 + RC2.04S (R204S): RC2.04 + solo lectura en todos los packs",
+  "d5f3fd6036801d15d7e966641cc999adbcc7a3e68c3884a5e92f73f772beceda": "4486 + RC2.03 (R203) = RC2.02 + arreglo de la cuenta atrás",
+  "738783ed5b8bf080b92ac5ce70a4997059eb94c336a140f8dfe7ba8a658da519": "4486 + RC2.03S (R203S) = RC2.03 sin escrituras propias en la SD",
+  "b845b267d0e06fdcfa3b20c417d5307416bf53cfefcb3313fa1d450c18e71912": "4486 + RC2.02 (R202) = SC44.3",
+  "234d862b3a246256688b36ff7e15dbf36b21d4d7e9842c4de73a3e162509cf5f": "4486 + RC2.02S (R202S) = RC2.02 sin escrituras propias en la tarjeta",
+  "8e7cefe75e1f38c01a1ac31db25415bb72446a3bcd90515ef0cf2cb276bf1e79": "4486 + SC41.6: SC41.5 + patch flip solo por el canal de su pista",
+  "4f6a13b7987172cad8220236608bd330ee2b3ee0e7f023d553786156548da28e": "4486 + Beta 1.6 (B1.6) = SC41.6",
+  "fe1e02142c30ac3a7823c5b48f6041bf548530cca3bd85f67e7fe72f4f25c459": "4486 + SC41.5: SC41.4 + canales de Program Change + Synth 1 / 2 en Setup",
+  "68f6f9d8d9a98548f1dee87b518a8207e3b934c9db6b1f3fbc5e94fa794ab262": "4486 + Beta 1.5 (B1.5) = SC41.5",
+  "3579908ff4cdec00b9696124010a7296ef0e165bb000ee476c0b85578100600b": "4486 + RC0.9.2 (R0902): RC0.9.1 + Synth 1 / 2 en Setup",
+  "d313c18f6dedf23a61cd3f381c7fc25cfbbb42248856be8c9c1c3adc9ccf5b25": "4486 + RC0.9.2S (R0902S): RC0.9.1S + Synth 1 / 2 en Setup",
+  "1a15100f81d65fdca55d36b8373dc42b8e138be3fa3b742a5f257f5bef8a324d": "4486 + SC41.4: SC41.3 + filtro por defecto de los drums = EQ de stock",
+  "51baccb54d6758ae3e6f063da94e63d9900ba43515ef4d8eff34d036245f6627": "4486 + Beta 1.4 (B1.4) = SC41.4",
+  "7b719c89fede2b64818ea08503d7b86894c4ce4c6b6ba130f68dd19ef2e46f44": "4486 + RC0.9.1 (R0901): RC0.9 + filtro por defecto de los drums = EQ de stock",
+  "fc851f4a44cc4f456ca1ae5a52f156a600436582402a541064d4d827bbff8e0f": "4486 + RC0.9.1S (R0901S): RC0.9S + filtro por defecto de los drums = EQ de stock",
+  "8256aa62f7082fb7f866c30aac6d39504164740a630c4f75785165a2c24b2df4": "4486 + SC41.3: SC41.2 + pack de la memoria interna de solo lectura",
+  "6f07376b5983a5e0350d4883ae9ed57a69bc735320afde9f43ca75017b8e8736": "4486 + Beta 1.3 (B1.3) = SC41.3",
+  "832de165feb4523c680d47e75db96b03da13db1faeabbca828b8886828fc3238": "4486 + RC0.9: RC0.8 + pack de la memoria interna de solo lectura",
+  "35295b77b94594574f6f04d3e75c7f29733e676bbd380db436d6c7f01a6d51dc": "4486 + RC0.9S = RC0.8S con el nombre nuevo",
+  "5b10f5bb8cc5533523e7b43ed4a72f2994224822cecb2e7a7a158da6c4fa4ab1": "4486 + SC41.2: SC41.1 + regla de cadena fuera de 1-8 = ninguna",
+  "07330a71d58001981087e9428c0ca8d605299472b461acde8e2ca0e08ec273c1": "4486 + Beta 1.2 (B1.2) = SC41.2",
+  "8037cba2ad720e42e1f1535e4ab306dabbb3bb3f2bf8fd24dfa1de1f8cd93ac4": "4486 + SC41.1: SC41 + la vista Master FX ya no pisa el estado de otras funciones, valor random del secuenciador de efectos",
+  "3c25eca78e9dd2152e166c1683a29d792cf9fce3fbf57fa771b9515643cd010f": "4486 + RC0.8: RC0.7 + los knobs de pitch del step-drummer conservan su valor",
+  "c78b7b0bbd78cfd856092b246573863e6c7f7f4fe97f7c18eb3159de24f11945": "4486 + RC0.8S: RC0.7S + el arreglo de RC0.8",
+  "cbf029321190e45fc516c55b6868ea2c90081921ac0ffc6540c41a615dec49bc": "4486 + SC40.9: SC40.8 + modo cadena global, Nudge y órdenes en drums, Master FX por sesión, compresor en Sidechain, Record en Setup, arreglo de la pista del step-drummer / secuenciador de efectos",
+  "b52c81abdba59fa7baa32d0a16b14b59cc0c91455648d22da5f568bc28a66522": "4486 + Beta 1.0 (B1.0) = SC40.9",
+  "940108b1e92c2c59ad8fd57d7be3fdb7dc7bb054ce49f0e06c73471c817c2ef1": "4486 + RC0.7: RC0.6 + el step-drummer / secuenciador de efectos siguen su pista, knob selector más lento",
+  "7898e7175256ef5e2e9c9033081fb57ec01715ce2133833f3c2366f06f70725c": "4486 + RC0.7S: RC0.6S + los arreglos de RC0.7",
+  "42278e2644cdfede29754ce9c22116af790c1ba29f119a8d8e64903dcce76b5c": "4486 + SC40.8: SC40.7 + Nudge y órdenes de reproducción fractal / deconstruido (Pattern Settings, pads 26-28)",
+  "720c760aa4999b1db2de5b23fc059467e9c5884bcb8e6d593d02cbf7d708ffe4": "4486 + SC40.7: SC40.6 + patches del sinte propio de MIDI 1 / 2 entre packs + tabla nueva de dinámicas",
+  "e504b600f6f7834b60cb0177f1c62fbeecc9aeb9618bb9dafeea3238df66a55a": "4486 + SC40.6: SC40.5 con la interfaz de las cadenas revisada (Shift en amarillo, escenas con cadenas, Shift + pads 9-16 = repeticiones de escena)",
+  "50b5ca80aae3ea2a1d6536241a5da2a99f43336b5d3f7a2709c0f1045a43d759": "4486 + SC40.5: SC40.4 + cadenas de patrones (n veces, luego B, luego C; vista Patterns con Shift + Octave arriba; escenas con repeticiones)",
+  "9359e80283935faf3871f2f2c54d8cf3fa497c99df2f91d0a76bd7ef2f15b9a2": "4486 + SC40.4: SC40.3 con la frecuencia por paso contando las vueltas de cada patrón (sustituye a SC40.3)",
+  "69cac0fcbd23d2b03d2d9b91699675ef965d7bf40e7c251f6fb8c7f1eaa63aee": "4486 + SC40.3: SC40.2 + frecuencia por paso (fila 4 de la vista de probabilidad) y dinámicas aleatorias (pad 25 de Pattern Settings: velocity, posición, duración)",
+  "116167a5a6143bab40ff965c3248199ae583c8698cfa9b31d0fdf455cc427367": "4486 + SC403D: DIAGNÓSTICO = SC402D + marcas en los bytes sin usar de los ajustes de los 64 patrones en el primer guardado (Octave ▼ verde si todos las llevan)",
+  "881fcc6854dc7447b1621cc3631b17d71bab21c116b0cfa75b28090065c22e4d": "4486 + SC402D: DIAGNÓSTICO = SC40.2 + marcas en los últimos 1000 bytes del proyecto antes de cada guardado (LED de Save verde si el proyecto cargado las lleva)",
+  "cc48df64f54e12d24ac36f55427d398808c349c6a6324415334c8fc8b1a8bac2": "4486 + SC40.2: SC40.1 + ataque y release del compresor master con K1 / K2 en la vista Setup",
+  "d2c04ac0f10069fa927c97b57d9fb12532ffe0b26d3e35a06dd96eb4bdcae3cd": "4486 + SC40.1: SC40 + knobs del sidechain (ataque, hold, decay, profundidad) en la vista Sidechain",
+  "26e5261e2f4d13a92bfdc2d0838ef9e7449210a3912c5f5984f4921d8bc45d95": "4486 + SC40D: DIAGNÓSTICO = SC40 + una marca escrita en la tarjeta un segundo después de cada guardado de proyecto (LED de Save verde / rojo)",
+  "fc2212d165a9bd98e93269bd54efcfd9d59a08c3c1fe8466f5bd596bb0e8d17c": "4486 + SC40: SC39.9 + el LFO del Auto-Filter y del Phaser arranca al activar el efecto",
+  "adcbaad8528adf9ebd6ea076aa9fb44e89911175eb5c1197dc97557708667dba": "4486 + SC39.9: SC39.8 + Glitch en el pad 6 y gesto mecánico en el pad 31, Digitise con 4 knobs (K4 = envolvente), colores del tipo de gesto",
+  "38578a4e1041285d3ed3d88e0a8c9d828eff0594bb270e0bba9479316c49b86e": "4486 + SC39.8: SC39.7 + Digitise K3 = envío momentáneo de todas las pistas al delay mientras se mantiene el pad",
+  "60e546d497dbedf10e3b548c9b35078a23c2202293421e1b932d1006cbc7dbc8": "4486 + SC39.7: SC39.6 + gesto mecánico (tape stop, scratch, back spin, rattle) sobre el motor del Glitch en el pad del Vinyl",
+  "4969dd842f75c09e3c7f7fc5327e2f0a78db7d31f871e2f386793aaf85d8af8e": "4486 + SC39.6: SC39.5 + copiar proyectos a otro hueco del pack o de otro pack (vista Projects, Duplicate + A / + B)",
+  "cb37e87e60b3f5e37fe85901819653427902f5fbdd4d5cdd1a1677dbb07ae6d4": "4486 + SC39.5: SC39.4 + los knobs de tipo en colores (modo de filtro y tipo de distorsión de drums, modo de nota del granular) y blanco tenue fijo",
+  "9626ab9a90b7268e285f52a192855bb65a98eec2e95a44a439613e88d03c1c1e": "4486 + SC39.4: SC39.3 + guardar el patch del sinte en el banco (Clear + pad, confirmar) y el mismo gesto para el sinte propio",
+  "373bcdf89013ac246192f06351e1e7945ecbfa45fbc83c211112c5d414404326": "4486 + SC39.3: SC39.2 + editor de los destinos de los macro knobs del sinte (vista de la fuente, pad 32)",
+  "7e5eb057b751cd3ad56137e6d5636e01d873ca8990477a5952b230cf61b17ef7": "4486 + SC39.2: SC39.1 + el sample capturado delante de los efectos de Master FX",
+  "267f8cc32d4a6b5c29a95e29f9056627a28d8f738c2719ae98b9e530b317d108": "4486 + BETA5: sexta beta (= SC39.6): BETA4 + copiar proyectos, knobs de tipo en colores",
+  "9ebd6be8bc1621f81b6ba3774d5cd44adaba5058b8529708f83b9642da2f660c": "4486 + BETA4: quinta beta (= SC39.4): BETA3 + guardar el patch del sinte, destinos de los macro knobs",
+  "10763abec30bdc16a361aba83d73e43968d8bc0cdcb1ac62f430c522d87c1a3c": "4486 + BETA3: cuarta beta (= SC39.2): BETA2 + el arreglo de RC0.5",
+  "3d1f116dbad45289264e1504fbc0abce4080a1cd0eccecf88a380991fbcd2276": "4486 + RC0.4: quinta versión candidata (RC0.3 + arreglos)",
+  "99880f7df5cfbf9884deb46e772a03d891bcd44f867a1e334ecf43a026132928": "4486 + RC0.4S: versión más segura de RC0.4 (nada del mod escribe en la SD)",
+  "add68b146f2b530c3618a5ec6fa0e87a82d01431ff94041f98fc500908f7ea6c": "4486 + BETA0: RC0.4 + funciones nuevas en prueba (= SC38.7)",
+  "4394d74b882c0fd2ae31522fcfc4a94106e9d5601324118d523e100d82c66d43": "4486 + SC37.2: arreglo del intercambio de samples / patches entre packs y del borrado de packs (Clear, pack, Clear)",
+  "b65f1a2ca15e89818bc125756a50295d46c1529562b07551c25edd5b79f9cd24": "4486 + SC37.1: SC37 + intercambio de patches de sinte entre packs (Duplicate + pad en la vista Preset del sinte), amarillo para lo copiado de otro pack",
+  "e6dd8c70d334b19545d71d6c28e1f79eb4cb1b7f13e145564237f996b2e20c77": "4486 + SC37: RC0 + intercambio de samples entre packs (Duplicate + pad, cargar otro pack, Duplicate + pad)",
+  "741510801850523190b854b904fed88d3ae05abdf01c2cfd33865eb28afa7a7a": "4486 + RC0S: version mas segura de RC0 (= SC362S, sin escrituras propias en la SD)",
+  "0d9be5722308df55ce073928a9ac62d2b602b07d9841c533cc756a765f488b46": "4486 + SC34.1: SC34 con el bufer del sample en Y:$E80000 y el loop solo mientras se mantiene el pad",
+  "bb86322df4bbf5019b64bd7859ac89df81d0cd7fe11d075f65f4fe12ca437c6d": "4486 + SC34.2: SC34.1 + modo frase del song pointer (Shift + paso)",
+  "6169e8e6ac669c7a658ca014ba72695d1e4337b9890cb411f9a8c32112ead92b": "4486 + SC32D: DIAGNOSTICO de la memoria externa del DSP (zonas libres)",
+  "ccbffb8f3bf7e93392d163571594155d59df64ae70bd72e13941d4e71f7706d8": "4486 + SC32D.1: DIAGNOSTICO, valores en bruto de la memoria externa del DSP por MIDI (pad 9)",
+  "8a3e353e698e270bdb28da059b66af78927f07503a6d80c0d950f864eedc3db3": "4486 + SC32D2: DIAGNOSTICO, zonas libres de la memoria externa del DSP (16 bits) con volcado MIDI (pads 9 / 10)",
+  "5f92744c4283a7a4679fd5bcd017ed1afa3212d0164dd21b54e7f252eb0ec2de": "4486 + SC21.2: SC21.1 + parametros de reverb y delay con Shift + knob en la vista FX (prueba)",
+  "c1f81539627e12d35b869fa42512edce17b1fdf2057d4db54c2868f7dfe94b85": "4486 + SC21.1: SC21 sin tilt EQ y con feedback de los retornos de reverb / delay (prueba)",
+  "83d993e0dbba49296710e938ff2d30a395013512a020a234b63cc4387a0de2ba": "4486 + SC21: SC20.1 con el modo VCF / VCA / FX reordenado, tipos de filtro, efectos y ganancia (prueba)",
+  "a70565a1a8c4decf90d0dc0834068270df0b185d4a0c9c0a7baf510b17df3f33": "4486 + SC20.2: SC19.9 + los cambios de SC20.1 SIN el modo VCF / VCA (para localizar el fallo de las entradas externas; prueba)",
+  "12cf470031a2bf07aa24bd4dfac31dee49bfac318f3c3a6457d6a40ab613ff27": "4486 + SC20D.1: SC20D con el cuelgue al encender arreglado (DIAGNOSTICO, usar con un proyecto de prueba)",
+  "ea6696572ee3b299bc761bccb563ae64625884aa703176e928b4b35b9a5749b9": "4486 + SC19.1: SC19 + conmutador de la fuente del sinte en su propia vista (pulsar Synth 1 / 2 dos veces) (prueba)",
+  "4b0fe7b9e5954ba0e0887e9595a038c2911150a15cafd06e171d6d3fe67136bf": "4486 + SC18.3: SC18.2 con Octave en los colores de los pads 1 / 17 de la vista FX (prueba)",
+  "78f6a9ac340fd106eb4133efcc0bc5de9f7738c5b74a6a0bd8fe59142c497c19": "4486 + SC17.6: SC17.5 + fila inferior de FX en la vista Master FX + huecos asignables (prueba)",
+  "fbb1818de5a71937cc1db30c50ca544500292131f686eaa400c20c1099a28002": "4486 + SC17.5: SC17.4 + delay/reverb como fuente del sinte (pads 30/31) + teclas de la vista FX (prueba)",
+};
+const NOV = [0xF0, 0x00, 0x20, 0x29, 0x00];
+const $ = id => document.getElementById(id);
+const log = (m, cls) => { const d = document.createElement("div"); if (cls) d.className = cls;
+  d.textContent = new Date().toLocaleTimeString() + "  " + m; $("log").appendChild(d); $("log").scrollTop = 1e9; };
+// Text that goes into innerHTML is escaped: a file name like "<img onerror=…>.syx" must not run script on a page with SysEx access.
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const hex = a => Array.from(a, b => b.toString(16).padStart(2, "0")).join(" ");
+
+let midi = null, packets = null, fileOk = false, xfer = null, idPending = null, devMode = null;   // devMode: the last identity reply's mode
+
+// Chrome can hang while closing or reloading the tab if MIDI ports are still open (above all after the
+// Circuit Tracks reboots and its ports vanish). Ports are opened only while they are in use, closed right
+// after, and everything is released before the page goes away.
+function closePort(p) {
+  if (!p) return;
+  try { if (p.type === "input") p.onmidimessage = null; } catch (e) {}
+  if (p.state === "disconnected") return;               // the device is gone (it is rebooting): calling clear() / close() on its ports can hang Chrome
+  try { if (p.type === "output" && p.clear) p.clear(); } catch (e) {}
+  try { if (p.connection !== "closed") Promise.resolve(p.close()).catch(() => {}); } catch (e) {}
+}
+// open both ports, but never wait for ever: a port that vanishes while it is being opened leaves the promise pending
+function openPorts(inp, out, ms = 6000) {
+  return Promise.race([Promise.all([inp.open(), out.open()]),
+    new Promise((_, rej) => setTimeout(() => rej(new Error("the port does not respond (is the unit restarting?)")), ms))]);
+}
+// After an update (or when the ports vanish mid-transfer) the Circuit Tracks reboots: the page lets go of the MIDIAccess altogether, so nothing
+// of it is alive while the USB device disappears and comes back; "Allow MIDI access" connects again (no new prompt, the permission is kept).
+function dropMidi(msg) {
+  releaseAll();
+  midi = null;
+  for (const id of ["outSel", "inSel"]) $(id).innerHTML = "";
+  $("btnId").disabled = true;
+  $("midiState").textContent = msg; $("midiState").className = "warn";
+  $("btnMidi").disabled = false; updateSend();
+}
+function releaseAll() {
+  if (idPending) { clearTimeout(idPending.t); idPending.inp.removeEventListener("midimessage", idPending.h); idPending = null; }
+  if (xfer) { clearTimeout(xfer.timer); xfer.inp.removeEventListener("midimessage", onMsg); xfer = null; }
+  if (!midi) return;
+  midi.onstatechange = null;
+  for (const p of midi.inputs.values()) closePort(p);
+  for (const p of midi.outputs.values()) closePort(p);
+}
+window.addEventListener("pagehide", () => { try { releaseAll(); } catch (e) {} midi = null; });
+window.addEventListener("beforeunload", e => {
+  if (xfer) { e.preventDefault(); e.returnValue = ""; return; }   // ask before leaving mid-transfer
+  releaseAll();
+});
+
+// ---------- CRC-32/MPEG-2 and 7-bit block decoding (independent re-check of the file)
+const CRC_T = (() => { const t = new Uint32Array(256); for (let i = 0; i < 256; i++) { let c = i << 24;
+  for (let k = 0; k < 8; k++) c = (c & 0x80000000) ? ((c << 1) ^ 0x04C11DB7) : (c << 1); t[i] = c >>> 0; } return t; })();
+function crc32mpeg(u8) { let c = 0xFFFFFFFF; for (const b of u8) c = ((c << 8) ^ CRC_T[((c >>> 24) ^ b) & 0xFF]) >>> 0; return c >>> 0; }
+function nib(arr) { let v = 0; for (const b of arr) { if (b > 15) throw Error("nibble"); v = v * 16 + b; } return v; }
+function unpackBlock(p) { if (p.length !== 37) throw Error("block of length " + p.length);
+  let bits = 0n; for (const b of p) { if (b & 0x80) throw Error("byte is not MIDI"); bits = (bits << 7n) | BigInt(b); }
+  bits >>= 3n; const out = new Uint8Array(32); for (let i = 31; i >= 0; i--) { out[i] = Number(bits & 0xFFn); bits >>= 8n; } return out; }
+
+function parseSyx(buf) {
+  const u = new Uint8Array(buf), msgs = [];
+  for (let i = 0; i < u.length;) {
+    const s = u.indexOf(0xF0, i); if (s < 0) break; const e = u.indexOf(0xF7, s); if (e < 0) throw Error("SysEx without end");
+    const m = u.slice(s, e + 1); for (let k = 0; k < 5; k++) if (m[k] !== NOV[k]) throw Error("header is not Novation");
+    msgs.push(m); i = e + 1;
+  }
+  const cmd = msgs.map(m => m[5]);
+  if (cmd[0] !== 0x71 || cmd[1] !== 0x7C || cmd[cmd.length - 1] !== 0x73 || cmd.slice(2, -1).some(c => c !== 0x72)) throw Error("unexpected message order");
+  const init = msgs[0].slice(6, -1); if (init[0] !== 0x01 || init[1] !== 0x64) throw Error("not a Circuit Tracks firmware (product " + hex(init.slice(0, 2)) + ")");
+  const hdr = msgs[1].slice(6, -1); const size = nib(hdr.slice(7, 15)), crc = nib(hdr.slice(15, 23));
+  const blocks = [unpackBlock(msgs[msgs.length - 1].slice(6, -1))];
+  for (const m of msgs.slice(2, -1)) blocks.push(unpackBlock(m.slice(6, -1)));
+  const img = new Uint8Array(blocks.length * 32); blocks.forEach((b, i) => img.set(b, i * 32));
+  if (size > img.length || size > 0x70000) throw Error("invalid size");
+  const c = crc32mpeg(img.subarray(0, size)); if (c !== crc) throw Error("CRC does not match");
+  return { msgs, size, crc };
+}
+
+async function sha256(buf) { const h = await crypto.subtle.digest("SHA-256", buf); return hex(new Uint8Array(h)).replace(/ /g, ""); }
+
+// ---------- MIDI
+$("btnMidi").onclick = async () => {
+  if (midi) releaseAll();
+  try { midi = await navigator.requestMIDIAccess({ sysex: true }); }
+  catch (e) { $("midiState").textContent = "access denied: " + e.message; $("midiState").className = "bad"; return; }
+  $("midiState").textContent = "access granted"; $("midiState").className = "ok";
+  log(`MIDI: access granted, ${midi.inputs.size} inputs and ${midi.outputs.size} outputs: ` + [...midi.inputs.values(), ...midi.outputs.values()].map(p => `“${p.name}”`).join(", "));
+  midi.onstatechange = onState; fillPorts(); $("btnId").disabled = false; updateSend();
+};
+let portsTimer = null;
+function onState(ev) {
+  const p = ev.port;
+  log(`MIDI: ${p.type} “${p.name}” ${p.state} / ${p.connection}`);          // diagnostic: every port that appears / disappears
+  if (p.state === "disconnected") {
+    if (xfer && (p === xfer.out || p === xfer.inp)) { finish("the Circuit Tracks port is gone (did it restart or disconnect?)", "warn"); dropMidi("the unit is restarting: wait until it has started, then push “Allow MIDI access”"); return; }
+    if (idPending && (p === idPending.out || p === idPending.inp)) idDone("device disconnected", "bad");
+    closePort(p);
+    // A MIDIAccess that still holds the ports of a device that went away (reboot, unplug) is what makes Chrome hang when the page is reloaded or closed:
+    // when a Circuit Tracks port disappears, let go of everything; "Allow MIDI access" connects again.
+    if (/circuit tracks/i.test(p.name || "")) { dropMidi("the Circuit Tracks disconnected or restarted: when it is ready, push “Allow MIDI access”"); return; }
+  }
+  clearTimeout(portsTimer); portsTimer = setTimeout(() => { if (midi) fillPorts(); }, 400);   // USB re-enumeration fires a burst of events
+}
+function score(name) { if (!/circuit tracks/i.test(name)) return -1; if (/midi ?[23]|midiin2|midiout2|midiin3|midiout3|din|daw/i.test(name)) return 0; return 2; }
+function fillPorts() {
+  if (!midi) return;
+  for (const [sel, map] of [[$("outSel"), midi.outputs], [$("inSel"), midi.inputs]]) {
+    const prev = sel.value; sel.innerHTML = "";
+    const ports = [...map.values()].sort((a, b) => score(b.name) - score(a.name));
+    for (const p of ports) { const o = document.createElement("option"); o.value = p.id; o.textContent = p.name + (score(p.name) === 2 ? "  ← recommended" : ""); sel.appendChild(o); }
+    if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+  }
+  updateSend();
+}
+const outPort = () => midi && midi.outputs.get($("outSel").value);
+const inPort = () => midi && midi.inputs.get($("inSel").value);
+
+function idDone(msg, cls) {
+  if (!idPending) return; const { t, inp, out, h } = idPending; idPending = null;
+  clearTimeout(t); inp.removeEventListener("midimessage", h); closePort(inp); closePort(out);
+  if (msg) { $("idState").textContent = msg; $("idState").className = cls; }
+  updateSend();
+}
+$("btnId").onclick = () => {
+  const out = outPort(), inp = inPort(); if (!out || !inp || idPending || xfer) return;
+  $("idState").textContent = "waiting for a reply…"; $("idState").className = "";
+  function h(ev) { const d = ev.data;
+    if (d.length === 17 && d[0] === 0xF0 && d[1] === 0x7E && d[3] === 0x06 && d[4] === 0x02) {
+      const tracks = d[5] === 0x00 && d[6] === 0x20 && d[7] === 0x29 && d[9] === 0x64;   // Novation, product 64 = Circuit Tracks (63 = Rhythm)
+      const bl = tracks && d[8] === 17, fw = tracks && d[8] === 1;                    // d[8] = the mode: 01 firmware, 11 bootloader (issue #28)
+      const mode = !tracks ? "not a Circuit Tracks" : fw ? "firmware" : bl ? "bootloader" : "mode " + d[8];
+      const build = d[14] * 128 + d[15];
+      const isTracks = tracks;
+      log("Identity: " + hex(d)); devMode = mode; showMode();
+      idDone(`${isTracks ? "Novation" : "?"} · pid ${hex(d.slice(8, 10))} · ${mode} · build ${build}`, isTracks ? "ok" : "warn");
+    } }
+  idPending = { inp, out, h, t: setTimeout(() => idDone("no reply", "bad"), 2000) };
+  inp.addEventListener("midimessage", h);
+  openPorts(inp, out).then(() => { if (idPending && idPending.h === h) out.send([0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7]); })
+    .catch(e => idDone("cannot open the port: " + e.message, "bad"));
+};
+
+// ---------- file
+$("file").onchange = async () => {
+  fileOk = false; packets = null; updateSend();
+  const f = $("file").files[0]; if (!f) return;
+  const buf = await f.arrayBuffer(); const h = await sha256(buf);
+  let html = `${esc(f.name)} · ${buf.byteLength} bytes<br>SHA-256 ${h}<br>`;
+  if (!KNOWN[h]) { $("fileInfo").innerHTML = html + `<span class="bad">Unknown file: it will not be sent.</span>`; return; }
+  try { const p = parseSyx(buf); packets = p.msgs;
+    html += `<span class="ok">✔ ${KNOWN[h]}</span><br>image ${p.size} bytes · CRC ${p.crc.toString(16)} checked · ${packets.length} messages`;
+    fileOk = true;
+  } catch (e) { html += `<span class="bad">Invalid file: ${esc(e.message)}</span>`; }
+  $("fileInfo").innerHTML = html; updateSend();
+};
+// a send to a running firmware can end in «success» and the unit keep the old build (Beta 5.39, 2026-11-08): the bootloader mode by default
+function modeOk() { return devMode === "bootloader"; }   // (2026-11-24) never to a running firmware: its updater can write over the internal file system
+function showMode() {
+  const n = $("modeNote");
+  if (devMode === "bootloader") { n.textContent = "Unit in bootloader mode: ready to send."; n.className = "ok"; }
+  else if (devMode) { n.textContent = `The unit is in ${devMode}: switch it off, switch it on with Scales + Preset + Note held, then push “Identify the device”.`; n.className = "warn"; }
+  else { n.textContent = "Push “Identify the device”: the page sends only to a unit in bootloader mode."; n.className = "warn"; }
+  updateSend();
+}
+function updateSend() { $("btnSend").disabled = !(fileOk && outPort() && inPort() && !xfer && !idPending && modeOk()); }
+
+// ---------- transfer (pull protocol, as Components does)
+const STATUS = { 0: "update start", 1: "waiting for confirmation: PUSH PLAY on the Circuit Tracks", 16: "cancelled on the device",
+  17: "the confirmation timed out", 124: "FAILED (composition not viable)", 125: "received (composition not viable)", 126: "FAILED (CRC)", 127: "SUCCESS" };
+
+$("btnSend").onclick = () => {
+  const name = $("outSel").selectedOptions[0].textContent;
+  if (!confirm(`This file will be sent:\n${$("file").files[0].name}\n\nto the port: ${name}\n\nDo not disconnect the Circuit Tracks until the transfer ends. Continue?`)) return;
+  start();
+};
+$("btnAbort").onclick = () => finish("cancelled by the user (the device discards the incomplete update)", "warn");
+
+function start() {
+  const out = outPort(), inp = inPort(); if (!out || !inp || xfer) return;
+  if (idPending) idDone("", "");
+  xfer = { out, inp, next: 0, last: -1, timer: null, done: false };
+  $("btnSend").disabled = true; $("btnAbort").disabled = false; $("file").disabled = true;
+  inp.addEventListener("midimessage", onMsg);
+  const me = xfer;
+  openPorts(inp, out).then(() => {
+    if (xfer !== me) return;
+    log(`Start: ${packets.length} messages → ${out.name}`);
+    sendNext(); // INIT
+    if (packets[xfer.next] && packets[xfer.next][5] === 0x7C) sendNext(); // HEADER right after INIT
+    arm(25000);
+  }).catch(e => finish("cannot open the port: " + e.message, "bad"));
+}
+function arm(ms) { clearTimeout(xfer.timer); xfer.timer = setTimeout(() => finish("timed out; nothing more was sent", "bad"), ms); }
+function sendNext() {
+  const p = packets[xfer.next++]; xfer.out.send(p);
+  $("prog").value = Math.round(100 * xfer.next / packets.length);
+  if (xfer.next <= 2 || xfer.next === packets.length) log(`→ ${hex(p.slice(0, 8))}… (${p.length} bytes)`);
+  if (xfer.next === packets.length) { $("phase").textContent = "Transferred; waiting for the report of the device…"; arm(30000); }
+}
+function onMsg(ev) {
+  const d = ev.data; if (!xfer || d[0] !== 0xF0) return;
+  for (let k = 0; k < 5; k++) if (d[k] !== NOV[k]) return;
+  if (d[5] === 0x72) {
+    let n = null;
+    if (d.length === 10) n = d[6] + (d[7] << 7) + (d[8] << 14);
+    else if (d.length === 15) { const s = d.slice(6, 14); n = s[7] + (s[6] << 4) + (s[5] << 8); }
+    if (n === null) return;
+    if ((n > xfer.last || n === 0) && xfer.next < packets.length) { xfer.last = n; $("phase").textContent = "Transferring…"; sendNext(); if (xfer.next < packets.length) arm(10000); }
+  } else if (d[5] === 0x73 && d.length === 10) {
+    const c = d[6]; log(`← status ${c}: ${STATUS[c] || "?"}`, c === 127 ? "ok" : (c >= 124 || c === 16 || c === 17) ? "bad" : "");
+    if (c === 1) { $("phase").textContent = "PUSH PLAY on the Circuit Tracks to confirm"; arm(25000); }
+    else if (c === 0) arm(25000);
+    else if (c === 127) { finish("Update received. The Circuit Tracks restarts and installs the firmware: wait until it has started.", "ok"); dropMidi("the unit restarts: when it has started, push “Allow MIDI access”"); }
+    else if (c === 125) arm(30000);
+    else if (c === 16 || c === 17 || c === 124 || c === 126) finish("The device refused the update; the current firmware does not change.", "bad");
+  }
+}
+function finish(msg, cls) {
+  if (!xfer) return; const { inp, out } = xfer;
+  clearTimeout(xfer.timer); inp.removeEventListener("midimessage", onMsg); xfer = null;
+  closePort(inp); closePort(out);                     // the device reboots after a successful update
+  $("phase").textContent = msg; $("phase").className = cls; log(msg, cls);
+  $("btnAbort").disabled = true; $("file").disabled = false; devMode = null; showMode();
+}
+$("outSel").onchange = $("inSel").onchange = () => { devMode = null; showMode(); };
+if (!navigator.requestMIDIAccess) { $("midiState").textContent = "this browser has no Web MIDI: use Chrome or Edge"; $("midiState").className = "bad"; }
+</script>
+</body>
+</html>

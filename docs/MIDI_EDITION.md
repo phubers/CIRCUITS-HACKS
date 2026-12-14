@@ -91,7 +91,7 @@ The unit saves the mode with the other settings.
 
 ## 4. Install and recovery
 
-Install the `.syx` file with the installer page (`tools/ct_uploader.html`) in bootloader mode, as for every build of this project. Before you install:
+Install the `.syx` file with the installer page in bootloader mode, as for every build of this project. The English page is `tools/ct_uploader_en.html` (the Spanish original is `tools/ct_uploader.html`). Open it in Chrome or Edge through a local web server, for example `python3 -m http.server 8000` in the repository and then `http://localhost:8000/tools/ct_uploader_en.html`. Before you install:
 
 - make a backup of the microSD card;
 - write down the current firmware version.

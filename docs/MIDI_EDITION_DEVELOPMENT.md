@@ -139,7 +139,7 @@ This takes a long time (all builds). The result must be `ALL IDENTICAL`.
 1. Change `tools/projpc.py` or `tools/setmask.py`.
 2. Build and run `tools/emu_projpc.py`. Add a check for each new behaviour.
 3. If the `.syx` changes, give the build a new marker (for example `ME1.1`, a new `tools/build_me1_1.py` and `firmware/me1.1/`). The bootloader installs an image only if the version block changes. The marker is 6 bytes: two names with the same first 6 characters do not install over each other.
-4. Copy the new `manifest.json` to `firmware/<folder>/`, add the folder to `BUILDS` in `tools/verify_builds.py` and the `.syx` SHA-256 to `KNOWN` in `tools/ct_uploader.html`.
+4. Copy the new `manifest.json` to `firmware/<folder>/`, add the folder to `BUILDS` in `tools/verify_builds.py` and the `.syx` SHA-256 to `KNOWN` in `tools/ct_uploader.html`. Then run `python tools/make_ct_uploader_en.py` to write the English installer page `tools/ct_uploader_en.html` again.
 5. Do not change a published build. `verify_builds.py` must stay `ALL IDENTICAL`.
 6. Change an upstream module only with an option that is off by default (as `midithru.use_nomask()`).
 
@@ -149,8 +149,9 @@ The upstream repository is Ghillermo/CIRCUIT-HACKS-RC. This repository (phubers/
 
 1. Fetch upstream and merge into `main`.
 2. Merge `main` into the MIDI Edition branch.
-3. Conflicts can only be in `tools/midithru.py` (the option), `tools/verify_builds.py` (the `BUILDS` list), `tools/ct_uploader.html` (`KNOWN`) and `.gitignore`. Keep both sides.
-4. Run `tools/test_me1_0.sh` and `verify_builds.py`. MIDI Edition is built from the official image and upstream modules, so an upstream change of `midithru.py` changes the MIDI Edition image. In that case make a new MIDI Edition version (section 3).
+3. Conflicts can only be in `tools/midithru.py` (the option), `tools/verify_builds.py` (the `BUILDS` list), `tools/ct_uploader.html` (`KNOWN`) and `.gitignore`. Keep both sides. Do not merge `tools/ct_uploader_en.html` by hand: write it again (step 4).
+4. Run `python tools/make_ct_uploader_en.py`: upstream adds builds to `tools/ct_uploader.html`, and the English page must get them too. If upstream changed a text of the page, the script stops and names it: add the new text to `TEXTS`. `--check` only tells if the English page is up to date.
+5. Run `tools/test_me1_0.sh` and `verify_builds.py`. MIDI Edition is built from the official image and upstream modules, so an upstream change of `midithru.py` changes the MIDI Edition image. In that case make a new MIDI Edition version (section 3).
 
 To bring the function into an upstream RC build later:
 

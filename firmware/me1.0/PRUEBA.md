@@ -8,4 +8,6 @@ Builder `tools/build_me1_0.py`. Image `0x4D214`. Not tested on a unit yet.
 - Test procedure (tests H0..H14, backup and recovery): `docs/MIDI_EDITION_TESTPLAN.md`, section 3
 - Emulation: `tools/emu_projpc.py` (62 checks), `bash tools/test_me1_0.sh`
 
+Installer: `tools/ct_uploader_en.html` (English) or `tools/ct_uploader.html` (Spanish), in bootloader mode.
+
 Recovery: hold Scales + Preset + Note at power-on, then install the official firmware.

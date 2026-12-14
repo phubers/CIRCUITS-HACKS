@@ -73,7 +73,7 @@ bash tools/test_me1_0.sh .venv/bin/python
 
 ### 3.2 Install
 
-1. Open `tools/ct_uploader.html`. Put the unit in bootloader mode.
+1. Start a local web server in the repository (`python3 -m http.server 8000`) and open `http://localhost:8000/tools/ct_uploader_en.html` in Chrome or Edge. Put the unit in bootloader mode (hold Scales + Preset + Note while you switch it on). Push "Allow MIDI access", choose the Circuit Tracks ports and push "Identify the device".
 2. Load `circuittracks-4486-ME1_0.syx`. The page must show "MIDI Edition 1.0 (ME1.0)".
 3. Send. Restart the unit. Check that the unit starts normally and plays a project.
 
