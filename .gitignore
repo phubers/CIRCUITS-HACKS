@@ -11,3 +11,7 @@ firmware/*/*.bin
 firmware/*/*.syx
 rythm/
 *.wav
+
+# local tooling
+.venv/
+.claude/

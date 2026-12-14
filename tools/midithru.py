@@ -45,6 +45,13 @@ DIN_IN = 1                            # the input port of the DIN In
 PORT2 = 2                             # the out port of the Thru jack (Out 2)
 COL_MERGE, COL_FILTER = 0x2D, 0x09    # yellow, blue (the RGB table: 255 / 255 / 25 and 26 / 71 / 255)
 SAVE_MASK = 0xFF07FFFF
+MASK_PATCH = True                     # MIDI Edition (use_nomask): the build brings its own save mask (tools/setmask.py), there is no SC06 code
+
+
+def use_nomask():
+    """MIDI Edition 1.0: install() does not patch SC06's c_m1 / c_m2 (the stock-based build has none; tools/setmask.py keeps bits 30 / 31)."""
+    global MASK_PATCH
+    MASK_PATCH = False
 
 
 def popw(regs, lr=False): return h(0xE8BD) + h(sum(1 << r for r in regs) | (1 << 14 if lr else 0))
@@ -150,7 +157,7 @@ def install(img, report, base_addr):
     old_led = bytes.fromhex("c1f30040")                                           # ubfx r0, r1, #16, #1
     put(LED_CODE, tbl(LED_CODE, labels["c_thled"]) + h(0xBF00) * 8, old_led)
     from thumb import movt as tmovt
-    for lab, reg in (("c_m1", 1), ("c_m2", 3)):                                   # the save mask: + bits 30 / 31
+    for lab, reg in (("c_m1", 1), ("c_m2", 3)) if MASK_PATCH else ():            # the save mask: + bits 30 / 31
         addr = int(report["sc06"]["labels"][lab], 16) + 4
         put(addr, tmovt(reg, SAVE_MASK >> 16), tmovt(reg, 0x3F07))
     return labels, code
