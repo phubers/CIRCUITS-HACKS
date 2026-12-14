@@ -7,6 +7,8 @@ MIDI Edition 1.0 is a small firmware for the Novation Circuit Tracks. It is the 
 
 Everything else works as in the official firmware. The firmware name on the unit is `ME1.0`.
 
+A single-page HTML version of this guide, with figures, is `docs/MIDI_EDITION.html`.
+
 > **Status:** tested in emulation only. Not yet tested on a real unit. See `docs/MIDI_EDITION_TESTPLAN.md`.
 
 ## 1. Program Changes per project

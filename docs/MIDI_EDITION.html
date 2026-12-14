@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Circuit Tracks MIDI Edition 1.0: user guide</title>
+<style>
+  :root {
+    --ink:#1d2129; --dim:#5d6573; --line:#d9dde4; --bg:#ffffff; --panel:#f5f6f8; --acc:#2f6fd0;
+    --warn-bg:#fff6e5; --warn-line:#f0b44c; --note-bg:#eef4ff; --note-line:#8fb2ec;
+    --pad:#2b2f36; --pad-line:#14161a;
+  }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
+  body { margin:0; color:var(--ink); background:var(--bg); font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  .wrap { display:grid; grid-template-columns:240px minmax(0,1fr); gap:40px; max-width:1120px; margin:0 auto; padding:32px 24px 80px; }
+  nav { position:sticky; top:24px; align-self:start; font-size:.9rem; }
+  nav .t { font-weight:700; margin-bottom:8px; }
+  nav ol { list-style:none; margin:0; padding:0; }
+  nav li { margin:2px 0; }
+  nav a { color:var(--dim); text-decoration:none; display:block; padding:3px 8px; border-left:2px solid transparent; }
+  nav a:hover { color:var(--acc); border-left-color:var(--acc); }
+  header h1 { font-size:2rem; line-height:1.2; margin:0 0 6px; }
+  header .sub { color:var(--dim); margin:0 0 18px; font-size:1.05rem; }
+  .badges span { display:inline-block; font-size:.8rem; font-weight:600; padding:3px 10px; border-radius:99px; margin:0 6px 6px 0; background:var(--panel); border:1px solid var(--line); }
+  .badges .w { background:var(--warn-bg); border-color:var(--warn-line); }
+  h2 { font-size:1.45rem; margin:48px 0 12px; padding-top:12px; border-top:1px solid var(--line); }
+  h3 { font-size:1.1rem; margin:28px 0 8px; }
+  p, li { max-width:72ch; }
+  a { color:var(--acc); }
+  code, kbd { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:.88em; }
+  code { background:var(--panel); padding:1px 5px; border-radius:4px; }
+  kbd { display:inline-block; padding:0 7px; border:1px solid #b8bec9; border-bottom-width:2px; border-radius:5px; background:#fff; white-space:nowrap; }
+  pre { background:#1e2229; color:#e6e8ec; padding:12px 14px; border-radius:8px; overflow:auto; }
+  pre code { background:none; padding:0; color:inherit; }
+  table { border-collapse:collapse; width:100%; margin:12px 0 18px; font-size:.95rem; }
+  th, td { text-align:left; vertical-align:top; padding:8px 10px; border-bottom:1px solid var(--line); }
+  th { background:var(--panel); font-weight:600; }
+  .box { border-left:4px solid; padding:10px 14px; border-radius:0 8px 8px 0; margin:16px 0; max-width:76ch; }
+  .box.warn { background:var(--warn-bg); border-color:var(--warn-line); }
+  .box.note { background:var(--note-bg); border-color:var(--note-line); }
+  .box p { margin:4px 0; }
+  ol.steps { counter-reset:s; list-style:none; padding:0; }
+  ol.steps > li { counter-increment:s; position:relative; padding:0 0 12px 44px; }
+  ol.steps > li::before { content:counter(s); position:absolute; left:0; top:0; width:30px; height:30px; border-radius:50%; background:var(--acc); color:#fff; font-weight:700; display:flex; align-items:center; justify-content:center; font-size:.9rem; }
+  figure { margin:18px 0 24px; }
+  figure svg { max-width:100%; height:auto; display:block; }
+  figcaption { color:var(--dim); font-size:.9rem; margin-top:6px; max-width:72ch; }
+  .sw { display:inline-block; width:14px; height:14px; border-radius:3px; vertical-align:-2px; margin-right:6px; border:1px solid #0003; }
+  footer { margin-top:56px; padding-top:16px; border-top:1px solid var(--line); color:var(--dim); font-size:.85rem; }
+  @media (max-width:860px) { .wrap { grid-template-columns:1fr; } nav { position:static; } }
+  @media print {
+    nav { display:none; } .wrap { display:block; padding:0; max-width:none; }
+    h2 { break-before:auto; } figure, table, .box { break-inside:avoid; }
+    a { color:inherit; text-decoration:none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<nav aria-label="Contents">
+  <div class="t">Contents</div>
+  <ol>
+    <li><a href="#intro">1. What MIDI Edition is</a></li>
+    <li><a href="#install">2. Install</a></li>
+    <li><a href="#pc">3. Program Changes per project</a></li>
+    <li><a href="#view">4. The Program Change view</a></li>
+    <li><a href="#when">5. When the PCs are sent</a></li>
+    <li><a href="#merge">6. MIDI Out + Thru (Merge)</a></li>
+    <li><a href="#projects">7. Projects and compatibility</a></li>
+    <li><a href="#limits">8. Limits</a></li>
+    <li><a href="#trouble">9. Problems and solutions</a></li>
+    <li><a href="#recovery">10. Go back to the official firmware</a></li>
+    <li><a href="#ref">11. Quick reference</a></li>
+  </ol>
+</nav>
+
+<main>
+<header>
+  <h1>Circuit Tracks MIDI Edition 1.0</h1>
+  <p class="sub">User guide for the firmware <code>ME1.0</code> for the Novation Circuit Tracks</p>
+  <div class="badges">
+    <span>Base: official firmware 1.2.1 (build 4486)</span>
+    <span class="w">Status: tested in emulation, not yet on a real unit</span>
+  </div>
+</header>
+
+<section id="intro">
+<h2>1. What MIDI Edition is</h2>
+<p>MIDI Edition 1.0 is a small, unofficial firmware for the Novation Circuit Tracks. It is the official firmware 1.2.1 with two additions:</p>
+<ol>
+  <li><b>Program Changes per project.</b> Each project stores one Program Change (PC) for the MIDI 1 track and one for the MIDI 2 track. When a project becomes active, the Circuit Tracks sends these PCs to your external synths. So each project can select the correct sounds on your synths.</li>
+  <li><b>MIDI Out + Thru.</b> The second MIDI output (the Thru socket) can send the MIDI that comes in on MIDI In <em>and</em> the MIDI of the Circuit Tracks together (the <b>Merge</b> mode). The modes Thru, Out 2 and Filter are also available.</li>
+</ol>
+<p>Everything else works as in the official firmware. The version name on the unit is <code>ME1.0</code>.</p>
+<div class="box warn">
+  <p><b>Important.</b> This firmware is not made or supported by Novation. It is tested in a software emulator only. Before you install it, make a copy of your microSD card. Section <a href="#recovery">10</a> tells how to go back to the official firmware.</p>
+</div>
+<p>Words in this guide:</p>
+<table>
+  <tr><th>Word</th><th>Meaning</th></tr>
+  <tr><td>MIDI</td><td>Musical Instrument Digital Interface: the protocol that instruments use to send notes and settings.</td></tr>
+  <tr><td>PC</td><td>Program Change: a MIDI message that tells a synth to select a sound (a program, 0..127).</td></tr>
+  <tr><td>PGM Tx</td><td>Program Change transmit: the setting of the Circuit Tracks that allows it to send PCs.</td></tr>
+  <tr><td>DIN</td><td>The round 5-pin MIDI sockets (MIDI In, MIDI Out, Thru).</td></tr>
+  <tr><td>USB</td><td>Universal Serial Bus: the cable to your computer.</td></tr>
+  <tr><td>SysEx</td><td>System Exclusive: MIDI messages for one manufacturer, for example firmware data.</td></tr>
+  <tr><td>Bootloader</td><td>The small start program of the Circuit Tracks that installs firmware.</td></tr>
+</table>
+</section>
+
+<section id="install">
+<h2>2. Install</h2>
+<h3>What you need</h3>
+<ul>
+  <li>The firmware file <code>circuittracks-4486-ME1_0.syx</code>. You build it from the official firmware with the tools of this project (see <code>docs/MIDI_EDITION_DEVELOPMENT.md</code>). The file is not published, because it contains Novation code.</li>
+  <li>A computer with Google Chrome or Microsoft Edge. Safari cannot send SysEx.</li>
+  <li>A USB cable directly to the Circuit Tracks (no USB hub if possible).</li>
+</ul>
+
+<h3>Steps</h3>
+<ol class="steps">
+  <li><b>Make a backup.</b> Copy the full microSD card of the Circuit Tracks to your computer.</li>
+  <li><b>Close other MIDI software.</b> Close Novation Components, your DAW (Digital Audio Workstation) and all other MIDI programs.</li>
+  <li><b>Open the installer page.</b> In the folder of the project, start a local web server and open the English installer page:
+<pre><code>python3 -m http.server 8000</code></pre>
+    Then open <code>http://localhost:8000/tools/ct_uploader_en.html</code> in Chrome or Edge.</li>
+  <li><b>Start the bootloader.</b> Switch the Circuit Tracks off. Hold <kbd>Scales</kbd> + <kbd>Preset</kbd> + <kbd>Note</kbd> and switch it on.</li>
+  <li><b>Connect the page.</b> Push <kbd>Allow MIDI access</kbd> and accept the browser question. Choose the Circuit Tracks ports (the page marks the correct ones as "recommended"). Push <kbd>Identify the device</kbd>. The page must show "bootloader".</li>
+  <li><b>Choose the file.</b> Under "2 · Firmware", choose <code>circuittracks-4486-ME1_0.syx</code>. The page must show <i>"4486 + MIDI Edition 1.0 (ME1.0)"</i>. The page refuses files that it does not know.</li>
+  <li><b>Send.</b> Push <kbd>Send firmware</kbd> and confirm. Do not disconnect the power or the USB cable. If the page asks for it, push <kbd>Play</kbd> on the Circuit Tracks.</li>
+  <li><b>Restart.</b> After "Update received" the Circuit Tracks restarts and installs the firmware. Wait until it has started.</li>
+</ol>
+</section>
+
+<section id="pc">
+<h2>3. Program Changes per project</h2>
+<p>Each project has two values:</p>
+<table>
+  <tr><th>Track</th><th>Value</th><th>Sent on</th></tr>
+  <tr><td>MIDI 1</td><td>Off, or program 0..127</td><td>the MIDI channel that MIDI 1 uses now</td></tr>
+  <tr><td>MIDI 2</td><td>Off, or program 0..127</td><td>the MIDI channel that MIDI 2 uses now</td></tr>
+</table>
+<p>The default is <b>Off</b> for both tracks. Off means: no PC for that track.</p>
+<h3>Before you start</h3>
+<ul>
+  <li>Set <b>PGM Tx</b> on in the Setup view of the Circuit Tracks (see the Novation Circuit Tracks user guide). With PGM Tx off, the Circuit Tracks sends no PC at all.</li>
+  <li>Set the MIDI channels of MIDI 1 and MIDI 2 as usual (Setup view or Novation Components). The default channels are 3 and 4. If you change a channel later, the next PC goes on the new channel.</li>
+  <li>Set your external synths to receive PCs on these channels.</li>
+</ul>
+<h3>Set a program</h3>
+<ol class="steps">
+  <li>Select the track <kbd>MIDI 1</kbd> or <kbd>MIDI 2</kbd>. Any view of the track is correct, for example Note or Preset.</li>
+  <li>Hold <kbd>Shift</kbd> and push <kbd>Preset</kbd>. The Program Change view opens. The <kbd>Preset</kbd> button is green.</li>
+  <li>Push a pad. The pad becomes green. The Circuit Tracks sends the PC at once, so you hear the new sound on your synth.</li>
+  <li>Push <kbd>Save</kbd> to keep the value in the project, as for all changes.</li>
+</ol>
+<div class="box note"><p>If you do not save, the project keeps its old value when you load it again.</p></div>
+</section>
+
+<section id="view">
+<h2>4. The Program Change view</h2>
+<p>The 32 pads show 32 programs. There are 4 pages, so you can select all 128 programs. The pad colour shows the page.</p>
+
+<figure>
+<svg viewBox="0 0 760 330" role="img" aria-label="Program Change view, page 1, program 4 selected">
+  <rect x="0" y="0" width="760" height="330" rx="14" fill="#1b1e24"/>
+  <g font-family="system-ui,sans-serif" font-size="12" fill="#c9ced8">
+    <!-- pads: 4 rows x 8; page 1 = dim white, pad 5 green -->
+    <g id="padsP1">
+      <!-- row 1: pads 1..8 -->
+      <rect x="24" y="24" width="64" height="52" rx="7" fill="#6b6f78"/><rect x="96" y="24" width="64" height="52" rx="7" fill="#6b6f78"/>
+      <rect x="168" y="24" width="64" height="52" rx="7" fill="#6b6f78"/><rect x="240" y="24" width="64" height="52" rx="7" fill="#6b6f78"/>
+      <rect x="312" y="24" width="64" height="52" rx="7" fill="#2fbf4f" stroke="#b6f5c4" stroke-width="2"/><rect x="384" y="24" width="64" height="52" rx="7" fill="#6b6f78"/>
+      <rect x="456" y="24" width="64" height="52" rx="7" fill="#6b6f78"/><rect x="528" y="24" width="64" height="52" rx="7" fill="#6b6f78"/>
+      <!-- rows 2..4 -->
+      <rect x="24" y="84" width="64" height="52" rx="7" fill="#6b6f78"/><rect x="96" y="84" width="64" height="52" rx="7" fill="#6b6f78"/>
+      <rect x="168" y="84" width="64" height="52" rx="7" fill="#6b6f78"/><rect x="240" y="84" width="64" height="52" rx="7" fill="#6b6f78"/>
+      <rect x="312" y="84" width="64" height="52" rx="7" fill="#6b6f78"/><rect x="384" y="84" width="64" height="52" rx="7" fill="#6b6f78"/>
+      <rect x="456" y="84" width="64" height="52" rx="7" fill="#6b6f78"/><rect x="528" y="84" width="64" height="52" rx="7" fill="#6b6f78"/>
+      <rect x="24" y="144" width="64" height="52" rx="7" fill="#6b6f78"/><rect x="96" y="144" width="64" height="52" rx="7" fill="#6b6f78"/>
+      <rect x="168" y="144" width="64" height="52" rx="7" fill="#6b6f78"/><rect x="240" y="144" width="64" height="52" rx="7" fill="#6b6f78"/>
+      <rect x="312" y="144" width="64" height="52" rx="7" fill="#6b6f78"/><rect x="384" y="144" width="64" height="52" rx="7" fill="#6b6f78"/>
+      <rect x="456" y="144" width="64" height="52" rx="7" fill="#6b6f78"/><rect x="528" y="144" width="64" height="52" rx="7" fill="#6b6f78"/>
+      <rect x="24" y="204" width="64" height="52" rx="7" fill="#6b6f78"/><rect x="96" y="204" width="64" height="52" rx="7" fill="#6b6f78"/>
+      <rect x="168" y="204" width="64" height="52" rx="7" fill="#6b6f78"/><rect x="240" y="204" width="64" height="52" rx="7" fill="#6b6f78"/>
+      <rect x="312" y="204" width="64" height="52" rx="7" fill="#6b6f78"/><rect x="384" y="204" width="64" height="52" rx="7" fill="#6b6f78"/>
+      <rect x="456" y="204" width="64" height="52" rx="7" fill="#6b6f78"/><rect x="528" y="204" width="64" height="52" rx="7" fill="#6b6f78"/>
+    </g>
+    <g fill="#14161a" font-weight="600" text-anchor="middle">
+      <text x="56" y="55">0</text><text x="128" y="55">1</text><text x="200" y="55">2</text><text x="272" y="55">3</text>
+      <text x="344" y="55">4</text><text x="416" y="55">5</text><text x="488" y="55">6</text><text x="560" y="55">7</text>
+      <text x="56" y="115">8</text><text x="128" y="115">9</text><text x="200" y="115">10</text><text x="272" y="115">11</text>
+      <text x="344" y="115">12</text><text x="416" y="115">13</text><text x="488" y="115">14</text><text x="560" y="115">15</text>
+      <text x="56" y="175">16</text><text x="128" y="175">17</text><text x="200" y="175">18</text><text x="272" y="175">19</text>
+      <text x="344" y="175">20</text><text x="416" y="175">21</text><text x="488" y="175">22</text><text x="560" y="175">23</text>
+      <text x="56" y="235">24</text><text x="128" y="235">25</text><text x="200" y="235">26</text><text x="272" y="235">27</text>
+      <text x="344" y="235">28</text><text x="416" y="235">29</text><text x="488" y="235">30</text><text x="560" y="235">31</text>
+    </g>
+    <!-- buttons -->
+    <g text-anchor="middle" font-size="11">
+      <rect x="624" y="24" width="112" height="34" rx="6" fill="#2fbf4f"/><text x="680" y="45" fill="#0d1a10" font-weight="700">Preset</text>
+      <rect x="624" y="70" width="52" height="34" rx="6" fill="#34383f"/><text x="650" y="91">Oct ▼</text>
+      <rect x="684" y="70" width="52" height="34" rx="6" fill="#e8eaee"/><text x="710" y="91" fill="#1b1e24" font-weight="700">Oct ▲</text>
+      <rect x="624" y="116" width="112" height="34" rx="6" fill="#e8eaee"/><text x="680" y="137" fill="#14161a" font-weight="700">Clear</text>
+      <rect x="624" y="162" width="112" height="34" rx="6" fill="#34383f"/><text x="680" y="183">Shift</text>
+    </g>
+    <text x="24" y="290" font-size="13" fill="#c9ced8">Page 1 (programs 0..31). Numbers = program number. Green = the program of this project (here: 4).</text>
+    <text x="24" y="312" font-size="13" fill="#c9ced8">Oct ▼ off: no page below. Oct ▲ on: there is a page above. Clear bright: a program is set.</text>
+  </g>
+</svg>
+<figcaption>Figure 1. Schematic view of the pads in the Program Change view, page 1, with program 4 selected. The real panel layout is different; only the pads and the buttons that the view uses are drawn.</figcaption>
+</figure>
+
+<h3>Controls</h3>
+<table>
+  <tr><th>Control</th><th>Function</th></tr>
+  <tr><td>Pads 1..32</td><td>Select program <i>(page − 1) × 32 + pad − 1</i>, store it and send it at once.</td></tr>
+  <tr><td><kbd>Octave ▼</kbd> / <kbd>Octave ▲</kbd></td><td>Previous / next page. The button is lit when there is a page in that direction.</td></tr>
+  <tr><td><kbd>Clear</kbd></td><td>Set this track to Off. No message is sent.</td></tr>
+  <tr><td><kbd>Shift</kbd> + <kbd>Preset</kbd></td><td>Close the view.</td></tr>
+  <tr><td><kbd>Shift</kbd>, <kbd>Play</kbd>, <kbd>Record</kbd></td><td>Work as usual. The view stays open.</td></tr>
+  <tr><td>Any other button</td><td>Closes the view. Then the button does its normal work (for example <kbd>Note</kbd> opens the Note view).</td></tr>
+</table>
+
+<h3>Pages and colours</h3>
+<table>
+  <tr><th>Page</th><th>Programs</th><th>Pad colour</th></tr>
+  <tr><td>1</td><td>0..31</td><td><span class="sw" style="background:#8a8e96"></span>dim white</td></tr>
+  <tr><td>2</td><td>32..63</td><td><span class="sw" style="background:#a99a4a"></span>dim yellow</td></tr>
+  <tr><td>3</td><td>64..95</td><td><span class="sw" style="background:#4a63a9"></span>dim blue</td></tr>
+  <tr><td>4</td><td>96..127</td><td><span class="sw" style="background:#a94a4a"></span>dim red</td></tr>
+</table>
+<p>The selected program is <span class="sw" style="background:#2fbf4f"></span>green. <kbd>Clear</kbd> is bright when a program is set and dim when the track is Off. The view opens on the page of the program that is set.</p>
+
+<h3>Program numbers</h3>
+<p>The view uses program numbers 0..127, as they are sent in the MIDI message. Many synths show programs as 1..128. Program 0 in the view is then program 1 on the synth.</p>
+<p>Examples: page 1, pad 1 = program 0. Page 2, pad 5 = program 36. Page 4, pad 32 = program 127.</p>
+
+<h3>Where the view works</h3>
+<ul>
+  <li>The view opens only when a MIDI 1 or MIDI 2 view is on the screen. On the Synth, Drum, Mixer and Setup views, <kbd>Shift</kbd> + <kbd>Preset</kbd> does nothing, as in the official firmware.</li>
+  <li>The MIDI template selection on the Preset view does not change.</li>
+  <li>If the screen changes to another track, the view closes.</li>
+</ul>
+</section>
+
+<section id="when">
+<h2>5. When the PCs are sent</h2>
+<p>The Circuit Tracks sends the PCs of a project each time the project becomes active:</p>
+<ul>
+  <li>you select a project on the panel, with the sequencer stopped (at once);</li>
+  <li>you select a project while the sequencer runs (when the change happens, at the end of the pattern);</li>
+  <li>an external device selects a project with a PC on the project channel (channel 16);</li>
+  <li>you change the pack;</li>
+  <li>the Circuit Tracks loads the project again after a Novation Components session;</li>
+  <li>the Circuit Tracks starts (see <a href="#limits">Limits</a>).</li>
+</ul>
+<p>Rules:</p>
+<ul>
+  <li>Each PC is sent <b>once</b> for each activation.</li>
+  <li>The PCs come <b>before the first note</b> of the new project.</li>
+  <li>Order: the official project PC on channel 16 (if the change uses it), then MIDI 1, then MIDI 2.</li>
+  <li>A track that is Off sends nothing.</li>
+  <li>The Circuit Tracks does <b>not</b> send the PCs when a pattern, a scene or a chain changes, or when you start or stop the sequencer.</li>
+  <li>If MIDI 1 and MIDI 2 use the same channel, both PCs are sent. The synth keeps the second one (MIDI 2).</li>
+  <li>The PCs go to USB, MIDI Out and (in the Out 2 and Merge modes) the Thru socket. These are the same outputs as the official PCs.</li>
+</ul>
+</section>
+
+<section id="merge">
+<h2>6. MIDI Out + Thru (Merge)</h2>
+<p>The Thru socket has four modes. To change the mode, open the Advanced Setup view (see the Novation Circuit Tracks user guide) and push <kbd>Duplicate</kbd>. Each push selects the next mode. The <kbd>Duplicate</kbd> LED shows the mode.</p>
+<table>
+  <tr><th>Mode</th><th>Duplicate LED</th><th>The Thru socket sends</th></tr>
+  <tr><td>Thru (default)</td><td><span class="sw" style="background:#a94a4a"></span>dim red</td><td>A copy of MIDI In (by hardware).</td></tr>
+  <tr><td>Out 2</td><td><span class="sw" style="background:#2fbf4f"></span>green</td><td>The MIDI of the Circuit Tracks.</td></tr>
+  <tr><td>Merge</td><td><span class="sw" style="background:#e3c23a"></span>yellow</td><td>MIDI In and the MIDI of the Circuit Tracks together.</td></tr>
+  <tr><td>Filter</td><td><span class="sw" style="background:#3f73d8"></span>blue</td><td>MIDI In without the channels that the Circuit Tracks listens on.</td></tr>
+</table>
+<p>The Circuit Tracks saves the mode with its other settings. It stays after you switch the unit off.</p>
+<div class="box note">
+  <p><b>Use Merge</b> when a keyboard is connected to MIDI In and a synth is connected to the Thru socket, and the synth must also receive the notes and the PCs of the Circuit Tracks.</p>
+</div>
+</section>
+
+<section id="projects">
+<h2>7. Projects and compatibility</h2>
+<table>
+  <tr><th>Situation</th><th>Result</th></tr>
+  <tr><td>A project made with the official firmware</td><td>Both tracks Off. Nothing is sent.</td></tr>
+  <tr><td>A new or cleared project</td><td>Both tracks Off.</td></tr>
+  <tr><td>Save, save to another slot, copy a project</td><td>The PCs stay with the project.</td></tr>
+  <tr><td>Another pack</td><td>Each project in each pack has its own PCs.</td></tr>
+  <tr><td>A MIDI Edition project on the official firmware</td><td>The official firmware ignores the PCs. The project works normally.</td></tr>
+  <tr><td>A MIDI Edition project in an upstream RC6 build, saved there</td><td>The PCs are removed. The other data stays correct.</td></tr>
+</table>
+<p>The PCs are stored inside the normal project file on the microSD card. MIDI Edition makes no extra files.</p>
+</section>
+
+<section id="limits">
+<h2>8. Limits</h2>
+<ul>
+  <li><b>Not tested on hardware.</b> All tests were done in a software emulator.</li>
+  <li><b>Start-up:</b> it is not yet known if the PCs go out correctly when the Circuit Tracks starts.</li>
+  <li><b>Changes at the end of a pattern:</b> the PCs go out when the new project is loaded. This can be some milliseconds after the bar line.</li>
+  <li><b>No delay:</b> the notes of the new project follow the PCs at once. Some synths need time to change their sound.</li>
+  <li><b>Thru mode:</b> the Thru socket is a hardware copy of MIDI In. The PCs of the Circuit Tracks are not on it. Use Merge.</li>
+  <li><b>Filter mode:</b> the MIDI of the Circuit Tracks (and so the PCs) is not on the Thru socket.</li>
+  <li><b>SysEx</b> from MIDI In is not copied to the Thru socket in Merge and Filter.</li>
+  <li><b>Novation Components:</b> it is not yet known if a backup and restore in Components keeps the PCs.</li>
+  <li><b>No Bank Select:</b> MIDI Edition sends a PC only, no bank message.</li>
+</ul>
+<div class="box warn">
+  <p><b>Avoid a MIDI loop.</b> Do not set MIDI 1 or MIDI 2 to channel 16 (the project channel) when an external device sends the PCs back to the Circuit Tracks and PGM Rx (Program Change receive) is on. The Circuit Tracks then changes project.</p>
+</div>
+</section>
+
+<section id="trouble">
+<h2>9. Problems and solutions</h2>
+<table>
+  <tr><th>Problem</th><th>Solution</th></tr>
+  <tr><td>No PC arrives.</td><td>Check that PGM Tx is on. Check that the track is not Off (open the view: is a pad green?). Check the MIDI channel of the track and of the synth.</td></tr>
+  <tr><td>The PC arrives on the wrong channel.</td><td>The PC uses the channel of the track at this moment. Change the channel of MIDI 1 or MIDI 2.</td></tr>
+  <tr><td>The synth selects program n + 1.</td><td>Your synth counts from 1. Select the pad one lower.</td></tr>
+  <tr><td><kbd>Shift</kbd> + <kbd>Preset</kbd> does nothing.</td><td>Select MIDI 1 or MIDI 2 first. The view does not open on other tracks or in Setup.</td></tr>
+  <tr><td>The value is gone after a restart.</td><td>Push <kbd>Save</kbd> after you set the program.</td></tr>
+  <tr><td>The synth behind the Thru socket gets no PCs.</td><td>Set the Thru mode to Merge or Out 2.</td></tr>
+  <tr><td>The installer page says "Unknown file".</td><td>The file is not the expected MIDI Edition build. Build it again from the official firmware.</td></tr>
+  <tr><td>The installer page does not send.</td><td>The Circuit Tracks must be in bootloader mode: switch it on with <kbd>Scales</kbd> + <kbd>Preset</kbd> + <kbd>Note</kbd> held, then push <kbd>Identify the device</kbd>.</td></tr>
+</table>
+</section>
+
+<section id="recovery">
+<h2>10. Go back to the official firmware</h2>
+<ol class="steps">
+  <li>Switch the Circuit Tracks off.</li>
+  <li>Hold <kbd>Scales</kbd> + <kbd>Preset</kbd> + <kbd>Note</kbd> and switch it on. The bootloader starts.</li>
+  <li>Install the official firmware 1.2.1 with Novation Components or with the installer page.</li>
+</ol>
+<p>The bootloader is never changed by MIDI Edition, so this always works. Your projects stay on the microSD card. If something is wrong with them, copy your backup back to the card.</p>
+</section>
+
+<section id="ref">
+<h2>11. Quick reference</h2>
+<table>
+  <tr><th>Action</th><th>Gesture</th></tr>
+  <tr><td>Open the Program Change view</td><td><kbd>Shift</kbd> + <kbd>Preset</kbd> on a MIDI 1 or MIDI 2 view</td></tr>
+  <tr><td>Select and send a program</td><td>Pad 1..32</td></tr>
+  <tr><td>Change page</td><td><kbd>Octave ▼</kbd> / <kbd>Octave ▲</kbd></td></tr>
+  <tr><td>Set the track to Off</td><td><kbd>Clear</kbd></td></tr>
+  <tr><td>Close the view</td><td><kbd>Shift</kbd> + <kbd>Preset</kbd>, or any other button</td></tr>
+  <tr><td>Keep the values</td><td><kbd>Save</kbd></td></tr>
+  <tr><td>Change the Thru mode</td><td><kbd>Duplicate</kbd> in Advanced Setup</td></tr>
+  <tr><td>Start the bootloader</td><td>Hold <kbd>Scales</kbd> + <kbd>Preset</kbd> + <kbd>Note</kbd> at power-on</td></tr>
+</table>
+</section>
+
+<footer>
+  Circuit Tracks MIDI Edition 1.0 (<code>ME1.0</code>), based on the official firmware 1.2.1 (build 4486) and on the CIRCUIT-HACKS project.
+  Novation and Circuit Tracks are trademarks of their owners. This firmware is not made, approved or supported by Novation.
+  Technical documents: <code>docs/MIDI_EDITION.md</code>, <code>docs/MIDI_EDITION_TESTPLAN.md</code>, <code>docs/MIDI_EDITION_DEVELOPMENT.md</code>.
+</footer>
+</main>
+</div>
+</body>
+</html>

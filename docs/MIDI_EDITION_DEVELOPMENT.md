@@ -142,6 +142,7 @@ This takes a long time (all builds). The result must be `ALL IDENTICAL`.
 4. Copy the new `manifest.json` to `firmware/<folder>/`, add the folder to `BUILDS` in `tools/verify_builds.py` and the `.syx` SHA-256 to `KNOWN` in `tools/ct_uploader.html`. Then run `python tools/make_ct_uploader_en.py` to write the English installer page `tools/ct_uploader_en.html` again.
 5. Do not change a published build. `verify_builds.py` must stay `ALL IDENTICAL`.
 6. Change an upstream module only with an option that is off by default (as `midithru.use_nomask()`).
+7. A change that the user sees goes into both user guides: `docs/MIDI_EDITION.md` and the single-page `docs/MIDI_EDITION.html` (written by hand, no generator).
 
 ## 4. Merge with upstream
 
