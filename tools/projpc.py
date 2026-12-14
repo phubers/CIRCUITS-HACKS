@@ -33,7 +33,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from thumb import (Asm, adds_imm8, adds_reg, add_sp_imm, ands_reg, b, b_cond, b_w, bics_reg, bl, bx_lr, cbz, cmp_imm, cmp_reg, eors_reg, h,  # noqa: E402
                    ldr_imm, ldr_sp, ldrb_imm, ldrb_reg, ldrb_w, lsls_imm, lsls_reg, lsrs_imm, lsrs_reg, mov_reg, movs_imm, movt, movw, orrs_reg,
-                   pop_list, push_list, raw, str_imm, strb_imm, strh_imm, strh_w_imm, sub_sp_imm, subs_imm3, subs_imm8, tst_reg)
+                   pop_list, push_list, raw, str_imm, strb_imm, strh_imm, strh_w_imm, sub_sp_imm, subs_imm3, subs_imm8, subs_reg, tst_reg)
 
 # ---- the stock
 SM = 0x2003D71C                       # the session manager; [SM + 0x14] = the RAM record of the project file
@@ -67,6 +67,26 @@ COL_PAGE = (0x02, 0x2E, 0x0F, 0x55)   # dim white, dim yellow, dim blue, dim red
 COL_SEL = 0x17                        # green: the project's program
 COL_ON, COL_DIM = 0x01, 0x02          # white, dim white
 COL_VIEW = 0x17                       # Preset while the view is open
+
+# ---- ME1.1: the audition note (use_audition; off = ME1.0, byte-identical)
+AUDITION = False
+PAD_RELEASE = 0x080332FE              # controller slot 1
+TX_NOTE_ON, TX_NOTE_OFF = 0x08029EFE, 0x08029F2A  # the transmitter's (tx, track id, note, velocity): Note Tx (bit 0 of [tx + 0x18]), the track's channel
+HAL_TICK = 0x2000081C                 # the millisecond clock
+TRANSPORT = 0x20011034                # p0 playing, p1 recording (the stock audition 0x0804D2A2 skips with both)
+KEYBOARD = 0x20041044                 # [[KEYBOARD + 0x10]] = the scale root, 0..11
+AUD_BASE, AUD_VEL, AUD_DELAY = 48, 100, 50  # the note = 48 + root (as upstream's MIDI-track audition), velocity, ms after the PC
+ST_MAGIC2 = 0x3250454D                # "MEP2": the state with the audition fields
+O_AST, O_PTAKEN, O_ATIME, O_ANOTE, O_ATRK, O_APAD = 7, 12, 16, 20, 21, 22   # 0 none / 1 waiting / 2 sounding; pads taken (bit mask)
+
+
+def use_audition():
+    """ME1.1: a pad of the Program Change view also plays a note on that MIDI track, AUD_DELAY ms after the program change, until the pad is
+    released (as the stock audition of the Synth 1 / 2 Preset view: not with Shift, not while recording); the pad presses the view takes have
+    their releases taken too (controller slot 1)."""
+    global AUDITION, ST_MAGIC
+    AUDITION = True
+    ST_MAGIC = ST_MAGIC2
 
 
 def popw(regs, lr=False): return h(0xE8BD) + h(sum(1 << r for r in regs) | (1 << 14 if lr else 0))
@@ -161,7 +181,51 @@ def arm_code(base):
     a.label("c_stok")
     imm32(0, ST); E(ldr_imm, 1, 0, 0); imm32(2, ST_MAGIC); E(cmp_reg, 1, 2); E(b_cond, "so_x", "eq")
     E(str_imm, 2, 0, 0); E(movs_imm, 1, 0); E(str_imm, 1, 0, O_OPEN); E(str_imm, 1, 0, O_TAKEN)
+    if AUDITION: E(str_imm, 1, 0, O_PTAKEN)                                                  # (O_OPEN's word also clears O_AST)
     a.label("so_x"); E(bx_lr)
+
+    if AUDITION:
+        # ---- c_tx -> r0 = the transmitter X, or 0; clobbers nothing else
+        a.label("c_tx")
+        imm32(0, CTX_PTR); E(ldr_imm, 0, 0, 0); E(cbz, "tx_x", 0); E(ldr_imm, 0, 0, 0); E(cbz, "tx_x", 0); E(ldr_imm, 0, 0, 0x1C)
+        a.label("tx_x"); E(bx_lr)
+
+        # ---- c_aoff: a sounding audition note off; the audition ended (also a waiting one); clobbers r0-r3
+        a.label("c_aoff")
+        E(push_list, [4], lr=True)
+        E(bl, "c_stok"); E(mov_reg, 4, 0)
+        E(ldrb_imm, 0, 4, O_AST); E(cmp_imm, 0, 2); E(b_cond, "ao_c", "ne")
+        E(bl, "c_tx"); E(cbz, "ao_c", 0)
+        E(ldrb_imm, 1, 4, O_ATRK); E(adds_imm8, 1, 2); E(ldrb_imm, 2, 4, O_ANOTE); E(movs_imm, 3, 0); E(bl, TX_NOTE_OFF)
+        a.label("ao_c"); E(movs_imm, 0, 0); E(strb_imm, 0, 4, O_AST); E(pop_list, [4], pc=True)
+
+        # ---- c_aud (LED task, every frame): the view closed = the note off; a waiting note starts AUD_DELAY ms after the PC; clobbers r0-r3
+        a.label("c_aud")
+        E(push_list, [4], lr=True)
+        E(bl, "c_stok"); E(mov_reg, 4, 0)
+        E(ldrb_imm, 0, 4, O_AST); E(cmp_imm, 0, 0); E(b_cond, "au_x", "eq")
+        E(ldrb_imm, 1, 4, O_OPEN); E(cmp_imm, 1, 0); E(b_cond, "au_o", "ne")
+        E(bl, "c_aoff"); E(b, "au_x")
+        a.label("au_o"); E(cmp_imm, 0, 1); E(b_cond, "au_x", "ne")
+        imm32(1, HAL_TICK); E(ldr_imm, 1, 1, 0); E(ldr_imm, 2, 4, O_ATIME); E(subs_reg, 1, 1, 2)
+        E(cmp_imm, 1, AUD_DELAY); E(b_cond, "au_x", "lo")
+        E(bl, "c_tx"); E(cbz, "au_z", 0)
+        E(ldrb_imm, 1, 4, O_ATRK); E(adds_imm8, 1, 2); E(ldrb_imm, 2, 4, O_ANOTE); E(movs_imm, 3, AUD_VEL); E(bl, TX_NOTE_ON)
+        E(movs_imm, 0, 2); E(strb_imm, 0, 4, O_AST); E(b, "au_x")
+        a.label("au_z"); E(movs_imm, 0, 0); E(strb_imm, 0, 4, O_AST)
+        a.label("au_x"); E(pop_list, [4], pc=True)
+
+        # ---- c_pcprel (controller slot 1: r0 = ctrl, r1 = pad): the release of a pad the view took is taken; the audition's pad = its note off
+        a.label("c_pcprel")
+        E(push_list, [0, 1, 4], lr=True)
+        E(mov_reg, 4, 1); E(bl, "c_stok")
+        E(ldr_imm, 1, 0, O_PTAKEN); E(movs_imm, 2, 1); E(lsls_reg, 2, 4); E(tst_reg, 1, 2); E(b_cond, "rp_f", "eq")
+        E(bics_reg, 1, 2); E(str_imm, 1, 0, O_PTAKEN)
+        E(ldrb_imm, 1, 0, O_AST); E(cmp_imm, 1, 0); E(b_cond, "rp_t", "eq")
+        E(ldrb_imm, 1, 0, O_APAD); E(cmp_reg, 1, 4); E(b_cond, "rp_t", "ne")
+        E(bl, "c_aoff")
+        a.label("rp_t"); E(pop_list, [0, 1, 4], pc=True)
+        a.label("rp_f"); E(raw, popw([0, 1, 4], lr=True)); E(b_w, PAD_RELEASE)
 
     # ---- c_pcpad (controller slot 0: r0 = ctrl, r1 = pad, r2 = velocity): with the view open, pads 1-32 set and send a program
     a.label("c_pcpad")
@@ -171,8 +235,25 @@ def arm_code(base):
     E(ldr_sp, 1, 4); E(cmp_imm, 1, 32); E(b_cond, "pp_f", "hs")
     E(ldrb_imm, 2, 0, O_PAGE); E(lsls_imm, 2, 2, 5); E(adds_reg, 1, 1, 2); E(adds_imm8, 1, 1)
     E(ldrb_imm, 4, 0, O_TRACK); E(mov_reg, 5, 1)
+    if AUDITION: E(bl, "c_aoff"); E(mov_reg, 1, 5)                                           # the audition before ends first, then the new PC
     E(mov_reg, 0, 4); E(bl, "c_pcput")
     E(mov_reg, 0, 4); E(mov_reg, 1, 5); E(bl, "c_pcsend")
+    if AUDITION:
+        # the pad's release is taken; a new audition waits AUD_DELAY ms (not with Shift, not while recording)
+        E(bl, "c_stok"); E(mov_reg, 5, 0)
+        E(ldr_imm, 0, 5, O_PTAKEN); E(movs_imm, 1, 1); E(ldr_sp, 2, 4); E(lsls_reg, 1, 2); E(orrs_reg, 0, 1); E(str_imm, 0, 5, O_PTAKEN)
+        E(ldr_sp, 0, 0); E(ldr_imm, 0, 0, 0xC); E(movs_imm, 1, 0); E(bl, PARAM_GET); E(ldrb_imm, 0, 0, 0)
+        E(cmp_imm, 0, 0); E(b_cond, "pa_x", "ne")                                                  # Shift: a silent choice
+        imm32(0, TRANSPORT); E(movs_imm, 1, 0); E(bl, PARAM_GET); E(ldrb_imm, 0, 0, 0); E(cmp_imm, 0, 0); E(b_cond, "pa_g", "eq")
+        imm32(0, TRANSPORT); E(movs_imm, 1, 1); E(bl, PARAM_GET); E(ldrb_imm, 0, 0, 0); E(cmp_imm, 0, 0); E(b_cond, "pa_x", "ne")  # recording
+        a.label("pa_g")
+        E(strb_imm, 4, 5, O_ATRK); E(ldr_sp, 1, 4); E(strb_imm, 1, 5, O_APAD)
+        imm32(1, KEYBOARD); E(ldr_imm, 1, 1, 0x10); E(movs_imm, 0, 0); E(cbz, "pa_r", 1)
+        E(ldrb_imm, 0, 1, 0); E(cmp_imm, 0, 11); E(b_cond, "pa_r", "ls"); E(movs_imm, 0, 0)
+        a.label("pa_r"); E(adds_imm8, 0, AUD_BASE); E(strb_imm, 0, 5, O_ANOTE)
+        imm32(1, HAL_TICK); E(ldr_imm, 1, 1, 0); E(str_imm, 1, 5, O_ATIME)
+        E(movs_imm, 0, 1); E(strb_imm, 0, 5, O_AST)
+        a.label("pa_x")
     E(pop_list, [0, 1, 2, 4, 5], pc=True)
     a.label("pp_f"); E(raw, popw([0, 1, 2, 4, 5], lr=True)); E(b_w, PAD_PRESS)
 
@@ -199,7 +280,9 @@ def arm_code(base):
     a.label("pb_u"); E(cmp_imm, 5, BTN_OCT_UP); E(b_cond, "pb_c", "ne")
     E(ldrb_imm, 0, 6, O_PAGE); E(cmp_imm, 0, PAGES - 1); E(b_cond, "pb_take", "hs"); E(adds_imm8, 0, 1); E(strb_imm, 0, 6, O_PAGE); E(b, "pb_take")
     a.label("pb_c"); E(cmp_imm, 5, BTN_CLEAR); E(b_cond, "pb_s", "ne")
-    E(ldrb_imm, 0, 6, O_TRACK); E(movs_imm, 1, 0); E(bl, "c_pcput"); E(b, "pb_take")
+    E(ldrb_imm, 0, 6, O_TRACK); E(movs_imm, 1, 0); E(bl, "c_pcput")
+    if AUDITION: E(bl, "c_aoff")
+    E(b, "pb_take")
     a.label("pb_s"); E(cmp_imm, 5, BTN_PRESET); E(b_cond, "pb_k", "ne"); E(cmp_imm, 7, 0); E(b_cond, "pb_cl", "eq")
     E(movs_imm, 0, 0); E(strb_imm, 0, 6, O_OPEN); E(b, "pb_take")                            # Shift + Preset again: closed
     a.label("pb_k")
@@ -223,6 +306,7 @@ def arm_code(base):
     a.label("c_pcled")
     E(push_list, [0, 1, 3, 4, 5, 6, 7], lr=True)
     E(bl, LED_TASK)
+    if AUDITION: E(bl, "c_aud")
     E(bl, "c_stok"); E(mov_reg, 6, 0)
     E(ldrb_imm, 0, 6, O_OPEN); E(cmp_imm, 0, 0); E(b_cond, "pl_x", "eq")
     E(ldr_sp, 0, 0); E(ldrb_w, 0, 0, SUBVIEW); E(subs_imm8, 0, MIDI_SV0); E(cmp_imm, 0, MIDI_SV_N - 1); E(b_cond, "pl_cl", "hi")   # no MIDI track: closed
@@ -265,6 +349,9 @@ def install(img, report, base_addr):
     img[APPLY - BASE:APPLY - BASE + 4] = b_w(APPLY, labels["c_ppapply"])
     for s, lab in ((0, "c_pcpad"), (2, "c_pcbtn"), (3, "c_pcrel")):
         struct.pack_into("<I", img, CTRL_VT + 4 * s - BASE, labels[lab] | 1)
+    if AUDITION:
+        assert u32(CTRL_VT + 4) == PAD_RELEASE | 1, "projpc: controller slot 1"
+        struct.pack_into("<I", img, CTRL_VT + 4 - BASE, labels["c_pcprel"] | 1)
     for c in LED_CALLS:
         img[c - BASE:c - BASE + 4] = bl(c, labels["c_pcled"])
     return labels, code

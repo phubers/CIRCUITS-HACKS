@@ -1,6 +1,11 @@
-# MIDI Edition 1.0: test plan
+# MIDI Edition 1.0 / 1.1: test plan
 
-This plan lists all tests for MIDI Edition 1.0 and their status. Firmware: `ME1.0`, `.syx` SHA-256 `ff68e48ba895c575070dc471feb8408680c166cc96fa861b2aec4ee2df1ad47f`.
+This plan lists all tests for MIDI Edition and their status. Firmware:
+
+| Version | `.syx` SHA-256 |
+|---|---|
+| `ME1.1` (+ audition note) | `d75920471ddc9bf22849cce62ff4d1067521ecaa58c8a5257ffc505ae3b39ee5` |
+| `ME1.0` | `ff68e48ba895c575070dc471feb8408680c166cc96fa861b2aec4ee2df1ad47f` |
 
 Test types:
 
@@ -19,8 +24,9 @@ bash tools/test_me1_0.sh .venv/bin/python
 
 | Suite | Result |
 |---|---|
-| `emu_projpc.py` sections A..H | 62 of 62 checks pass |
-| `verify_builds.py me1.0` | identical (`ff68e48b…`) |
+| `emu_projpc.py` on ME1.0, sections A..H | 62 of 62 checks pass |
+| `emu_projpc.py` on ME1.1, sections A..I | 79 of 79 checks pass |
+| `verify_builds.py me1.0 me1.1` | identical (`ff68e48b…`, `d7592047…`) |
 | `verify_builds.py` (all builds, includes the changed `midithru.py`) | 684 identical, 2 cannot build without the DSP tool (section 4) |
 
 ## 2. Coverage of the required tests
@@ -58,6 +64,13 @@ bash tools/test_me1_0.sh .venv/bin/python
 | 29 | Old builds unchanged | Build | See section 4 |
 | 30 | Start-up | Not testable in emulation | Hardware: H1 |
 | 31 | Components backup / restore | Not testable in emulation | Hardware: H8 |
+| 32 | Audition: note 50 ms after the PC, not before | Emulated (I) | Pass: nothing at 49 ms, `92 30 64` at 50 ms |
+| 33 | Audition: note = 48 + scale root | Emulated (I) | Pass: C = 48, D = 50 |
+| 34 | Audition: note off at release, next pad (off before the new PC), Clear, view closed | Emulated (I) | Pass |
+| 35 | Audition: short tap, Shift, recording, Note Tx off = no note; playing = note | Emulated (I) | Pass |
+| 36 | Audition: MIDI 2 on its channel | Emulated (I) | Pass: `c3 0c`, `93 30 64` |
+| 37 | Audition: pad releases the view took do not reach the stock | Emulated (I) | Pass |
+| 38 | Audition: the real delay a synth needs | Hardware | H15..H18 |
 
 ## 3. Hardware test procedure
 
@@ -74,7 +87,7 @@ bash tools/test_me1_0.sh .venv/bin/python
 ### 3.2 Install
 
 1. Start a local web server in the repository (`python3 -m http.server 8000`) and open `http://localhost:8000/tools/ct_uploader_en.html` in Chrome or Edge. Put the unit in bootloader mode (hold Scales + Preset + Note while you switch it on). Push "Allow MIDI access", choose the Circuit Tracks ports and push "Identify the device".
-2. Load `circuittracks-4486-ME1_0.syx`. The page must show "MIDI Edition 1.0 (ME1.0)".
+2. Load `circuittracks-4486-ME1_1.syx`. The page must show "MIDI Edition 1.1 (ME1.1)".
 3. Send. Restart the unit. Check that the unit starts normally and plays a project.
 
 ### 3.3 Tests
@@ -100,6 +113,10 @@ Record the result of each test (pass, fail, notes) and the messages on the monit
 | H12 | Set PGM Tx off. Select project 1. Push a pad in the view. | No PC at all. |
 | H13 | Load a project made with the official firmware. | No PC. Shift + Preset: no pad green, Clear dim. |
 | H14 | New project (clear a project). | No PC. |
+| H15 | MIDI 1 view, Shift + Preset. Hold pad 5 for 1 s, then release. | `C2 04`, about 50 ms later `92 30 64` (root C), at the release `82 30 00`. The synth plays the new sound. |
+| H16 | Tap a pad very shortly. Hold Shift and push a pad. | Short tap: maybe no note. Shift: the PC only. |
+| H17 | Hold pad 1, then push pad 2 while pad 1 is held. | The note of pad 1 off, the PC of pad 2, its note. |
+| H18 | Try the synths you use. | Record if the first part of the note has the old sound (the synth needs more than 50 ms). |
 
 ### 3.4 After the test
 

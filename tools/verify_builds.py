@@ -679,6 +679,7 @@ BUILDS = [
     ("sc32d.1", "build_sc32d_1.py", []),
     ("sc32d2", "build_sc32d_2.py", []),
     ("me1.0", "build_me1_0.py", []),
+    ("me1.1", "build_me1_1.py", []),
 ]
 
 

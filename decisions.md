@@ -17,3 +17,8 @@
 **Context:** In emulation, the stock defaults (0x0802F5BC, which calls 0x0802AD82) zero the whole 1000 B tail for a new, cleared or invalid project.
 **Decision:** Remove the planned new-project hook.
 **Rationale:** Fewer hooks, less risk. A new project has no block, so both tracks are Off.
+
+## 2026-12-14: ME1.1 adds an audition note to the Program Change view
+**Context:** The user asked whether selecting a program also plays a note, as the Synth 1 / 2 Preset view does. In the stock firmware that audition starts 10 ms after the pad, stops at the release of the pad, and is skipped with Shift or while recording (read in the code at 0x0804D242..0x0804D504). The user chose to build it with a 50 ms pause.
+**Decision:** `projpc.use_audition()`, a new build ME1.1 (ME1.0 stays byte-identical). Note = 48 + scale root, velocity 100, through the stock MIDI transmitter (Note Tx and the track's channel apply), 50 ms after the PC, until the pad release, the next pad, Clear or the view closing. No note with Shift or while recording.
+**Rationale:** The same behaviour as the stock audition, which users know. The transmitter route needs no own channel logic and is never recorded. The pause gives external synths time to load the program; 50 ms is a start value for hardware tests.

@@ -28,3 +28,15 @@ A minimal firmware build on the official Circuit Tracks 1.2.1 (build 4486) with 
 ## Open Questions
 - Start-up: is the boot project applied before the settings (PGM Tx) are applied? Needs hardware.
 - Exact delay between a queued transition and the apply (the SD read). Needs hardware.
+
+# Plan: ME1.1, audition note in the Program Change view
+
+## Goal
+Pushing a pad in the Program Change view also plays a note on that MIDI track, like the stock audition of Synth 1 / 2, so the user hears the new sound.
+
+## Approach
+1. [x] Read the stock audition (0x0804D438): starts 10 ms after the pad, not with Shift or while recording (transport 0x20011034 p0 and p1), stops at the pad release (slot 1, 0x0804D2E0), at the next choice and on a store request.
+2. [x] `projpc.use_audition()` (default off, ME1.0 stays identical): note = 48 + scale root ([[0x20041044 + 0x10]]), velocity 100, through the stock transmitter (0x08029EFE / 0x08029F2A, track 2 / 3); 50 ms after the PC (polled in the LED task, HAL tick 0x2000081C); note-off at the pad release (new hook: controller slot 1), at the next pad, at Clear and when the view closes; no note with Shift or while recording; pad presses taken by the view also have their release taken; RAM signature MEP2.
+3. [x] `tools/build_me1_1.py`, marker ME1.1, `firmware/me1.1/`, verify_builds, KNOWN in both installer pages.
+4. [x] Emulation tests for the audition; ME1.0 tests still pass on ME1.0.
+5. [x] Docs: user guides (md + html), test plan, development, analysis, CLAUDE.md.

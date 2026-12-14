@@ -15,6 +15,8 @@ MIDI Edition 1.0 = the official firmware 1.2.1 (build 4486) + three modules, app
 
 Image size `0x4D214`. The `manifest.json` of each build lists the labels and the listing of all new code.
 
+**ME1.1** (`tools/build_me1_1.py`) = the same modules with `projpc.use_audition()`: the audition note. `projpc` is then 1 082 B (`0x0805CF1C..0x0805D356`), image `0x4D358`. Without the option `projpc` makes exactly the ME1.0 code, so ME1.0 stays byte-identical.
+
 ### 1.1 Hooks
 
 | Address | Stock | New | Module |
@@ -29,6 +31,7 @@ Image size `0x4D214`. The `manifest.json` of each build lists the labels and the
 | `0x0805A100` slot 0 | pad press `0x08033282` | `c_pcpad` | projpc |
 | `0x0805A100` slot 2 | button press `0x08033320` | `c_pcbtn` | projpc |
 | `0x0805A100` slot 3 | button release `0x0803381A` | `c_pcrel` | projpc |
+| `0x0805A100` slot 1 | pad release `0x080332FE` | `c_pcprel` | projpc, ME1.1 only |
 | `0x08033B46`, `0x0803415A` | `bl` LED task `0x08034196` | `bl c_pcled` | projpc |
 
 Each `install()` checks the stock bytes at each hook before it patches. A build on another firmware version stops with an error.
@@ -40,7 +43,7 @@ Each `install()` checks the stock bytes at each hook before it patches. A build 
 | Flash | `0x0805CDDC..0x0805D214` | 1 080 B of new code |
 | Project file | record offset `0x27090` (tail + 108), 8 B | PC block per project |
 | Settings | param 2 bits 30, 31 | Merge, Filter (upstream layout) |
-| RAM | `0x20045000`, 12 B | View state: signature `MEP1` (+0), open (+4), track (+5), page (+6), taken buttons bit mask (+8) |
+| RAM | `0x20045000`, 12 B (ME1.0) / 24 B (ME1.1) | View state: signature `MEP1` / `MEP2` (+0), open (+4), track (+5), page (+6), taken buttons bit mask (+8). ME1.1 also: audition state (+7: 0 none, 1 waiting, 2 sounding), taken pads bit mask (+12), time of the PC (+16), note (+20), track (+21), pad (+22) |
 
 The RAM at `0x20045000` is above the heap limit `0x20044E58`. The upstream RC builds use the same address for `modmx`. The RAM is not cleared on a reset, so the state has a signature.
 
@@ -78,14 +81,26 @@ A reader accepts a block only with the magic, version 1, values ≤ 128 and a co
 - `c_pcpad` (pad press): with the view open, pads 0..31 set and send the program. Otherwise the stock handler runs.
 - `c_pcled` (LED task): it runs the stock LED task first, then paints the view on top. If the sub-view is not a MIDI track, it closes the view.
 
-### 1.6 Design decisions
+### 1.6 Audition note (ME1.1)
+
+The stock audition of the Synth 1 / 2 Preset view (`0x0804D438`) was the model: it is planned 10 ms after the pad, skipped with Shift or while the transport plays and records (`0x0804D2A2`: transport `0x20011034` p0 and p1, Shift store `[view + 0x1C]`), and stopped at the release of the same pad (slot 1 of the view, `0x0804D2E0`), at the next choice and on a store request.
+
+- `c_pcpad`: before the new PC, `c_aoff` ends the audition before. After the PC, the pad's bit goes into the taken-pads mask. Without Shift and not recording, the audition waits: note = 48 + `[[0x20041044 + 0x10]]` (the scale root, 0..11), time = `[0x2000081C]` (ms).
+- `c_aud` (LED task, each frame of about 10 ms): with the view closed, `c_aoff`. A waiting note starts when 50 ms have passed: `0x08029EFE(X, 2 + track, note, 100)`, the stock transmitter's note-on (Note Tx, the track's channel, ports 7).
+- `c_pcprel` (controller slot 1): the release of a taken pad does not reach the stock; the audition's own pad ends it (`0x08029F2A`, note-off).
+- Clear (`c_pcbtn`) also calls `c_aoff`.
+
+The note does not go through the sequencer or the recorder, so it is never recorded.
+
+### 1.7 Design decisions
 
 See `decisions.md`:
 
 - built on the stock firmware, not on RC6.01S;
 - send at the entry of the apply function;
 - block at tail + 108;
-- no own clear hook (the stock defaults zero the tail).
+- no own clear hook (the stock defaults zero the tail);
+- ME1.1: the audition note through the stock transmitter, 48 + root, 50 ms.
 
 ## 2. Build on macOS
 
@@ -113,10 +128,11 @@ The folders `stock/*.bin`, `re/`, `ext/`, `build/` and `.venv/` are not in git. 
 ### 2.2 Build
 
 ```sh
+.venv/bin/python tools/build_me1_1.py stock/circuittracks-firmware-4486-STOCK.bin -o build/me1.1
 .venv/bin/python tools/build_me1_0.py stock/circuittracks-firmware-4486-STOCK.bin -o build/me1.0
 ```
 
-Output in `build/me1.0/`: `circuittracks-4486-ME1_0.bin`, `circuittracks-4486-ME1_0.syx` and `manifest.json`. The builder checks the SHA-256 of the official image first.
+Output in `build/me1.1/` (and `build/me1.0/`): `circuittracks-4486-ME1_1.bin`, `circuittracks-4486-ME1_1.syx` and `manifest.json`. The builder checks the SHA-256 of the official image first.
 
 ### 2.3 Test
 
@@ -124,7 +140,7 @@ Output in `build/me1.0/`: `circuittracks-4486-ME1_0.bin`, `circuittracks-4486-ME
 bash tools/test_me1_0.sh .venv/bin/python
 ```
 
-This builds, runs `tools/emu_projpc.py` (62 checks, about 2 minutes) and compares the build with `firmware/me1.0/manifest.json`.
+This builds ME1.0 and ME1.1, runs `tools/emu_projpc.py` on both (62 and 79 checks, a few minutes) and compares the builds with `firmware/me1.0/manifest.json` and `firmware/me1.1/manifest.json`. It also checks that the English installer page is up to date.
 
 To check that no upstream build changed:
 

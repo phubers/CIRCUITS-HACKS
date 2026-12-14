@@ -12,3 +12,7 @@ STOCK="stock/circuittracks-firmware-4486-STOCK.bin"
 "$PY" tools/emu_projpc.py "$OUT/circuittracks-4486-ME1_0.bin" "$OUT/manifest.json"
 "$PY" tools/verify_builds.py me1.0
 "$PY" tools/make_ct_uploader_en.py --check
+# ME1.1 (+ the audition note)
+"$PY" tools/build_me1_1.py "$STOCK" -o build/me1.1
+"$PY" tools/emu_projpc.py build/me1.1/circuittracks-4486-ME1_1.bin build/me1.1/manifest.json
+"$PY" tools/verify_builds.py me1.1

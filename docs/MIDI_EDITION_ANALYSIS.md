@@ -177,6 +177,7 @@ MIDI Edition 1.0 is itself the minimal variant: stock + Merge / Filter + per-pro
 | `setmask` | new | `midithru` bits 30 / 31 | 24 B + 2 hooks | none |
 | `midithru` | upstream, option `use_nomask` | none in this build | 296 B + 4 hooks | none (settings param 2) |
 | `projpc` | new | none | 760 B + 6 hooks | 12 B at `0x20045000` |
+| `projpc` with `use_audition` (ME1.1) | new | none | 1 082 B + 7 hooks | 24 B at `0x20045000` |
 
 Total added code: 1 080 B. The static test (H) shows 63 changed bytes in the stock image: only the hooks and the marker.
 
@@ -190,7 +191,17 @@ Maintenance: the new code is in two new modules (`setmask.py`, `projpc.py`) and 
 
 Differences with RC6.01S: MIDI Edition has none of the upstream sound, sequencer or UI functions. It has only Merge / Filter and the PCs.
 
-## 9. Open questions (hardware)
+## 9. The stock audition (for ME1.1)
+
+The Synth 1 / 2 Preset view plays an audition note when you select a patch. (Code.)
+
+- `0x0804D242` (pad of the Preset view) plans `0x0804D438` 10 ms later with the timer `0x0803C432(4, 0, 10, …)`. It skips this when the transport plays and records (`0x0804D2A2`: parameters 0 and 1 of `0x20011034`) or when Shift is held (`[view + 0x1C]`).
+- `0x0804D438` computes a C (`72 + 12 × (value − base)`, then octaves down below 140) and plays it through the view's note interface `[view + 0x10]`. With a poly patch it plays a chord: root, + 3, + 7. The scale root is applied later in the note route (the keyboard tables do not depend on the root); in emulation the note at the interface is 48.
+- `0x0804D504` stops it. It is called from the pad release (slot 1 of the view, `0x0804D2E0`, when the released pad is the one in `[view + 0x2F]`), from the next choice (`0x0804D29E`) and from a store request (`0x0804D314`).
+
+ME1.1 copies this for the Program Change view, with these differences: the note goes through the stock MIDI transmitter (`0x08029EFE`, the MIDI tracks have no internal sound), it is the absolute note 48 + root (as upstream's MIDI-track audition `c_sdtonic`), one note (the firmware does not know if the external synth is poly), and it waits 50 ms instead of 10 ms, because an external synth needs time to load the new program.
+
+## 10. Open questions (hardware)
 
 1. **Start-up:** the boot project goes through the apply function. Are the MIDI settings (PGM Tx, channels) loaded before that? If not, the boot PCs can use default settings or be missing. The emulator uses a RAM dump of a running unit, so it cannot show the order.
 2. **Queued delay:** the time between the end of the pattern chain and the apply (the card read). The PCs are sent at the apply, so they can come some milliseconds after the bar line.

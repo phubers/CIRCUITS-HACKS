@@ -1,6 +1,7 @@
-"""MIDI Edition 1.0 ARM tests (Unicorn over the live RAM dump; the stock's own routes where emulation allows them).
+"""MIDI Edition 1.0 / 1.1 ARM tests (Unicorn over the live RAM dump; the stock's own routes where emulation allows them).
 
     python tools/emu_projpc.py build/me1.0/circuittracks-4486-ME1_0.bin build/me1.0/manifest.json
+    python tools/emu_projpc.py build/me1.1/circuittracks-4486-ME1_1.bin build/me1.1/manifest.json   (+ section I)
 
   A  storage: the dump's project (tail all 0) = Off / Off; legacy garbage = Off; put / get of program 0 and 127; one bad byte = Off; the check byte.
   B  activation: the stock's load-done handler 0x0802FD5C (the route of immediate, queued and MIDI-requested changes) run until the apply's first
@@ -16,6 +17,9 @@
   G  MIDI Merge (midithru): the cycle Thru -> Out 2 -> Merge -> Filter, the unit's program change reaches port 2 in Out 2 / Merge, not in Filter;
      the settings save mask keeps bits 30 / 31.
   H  static: the bytes that differ from the official image are only the hooks and the appended code.
+  I  (ME1.1, projpc.use_audition) the audition note: 50 ms after the PC (the LED task), note 48 + the scale root, velocity 100, on the track's
+     channel; off at the pad release, at the next pad, at Clear and when the view closes; a release before 50 ms = no note; Shift = silent;
+     recording = silent, playing = a note; Note Tx off = no note; MIDI 2 on its channel; the pads the view took have their release taken.
 """
 from __future__ import annotations
 import gc
@@ -85,6 +89,9 @@ def pc(ch, prog): return f"{0xC0 | ch:02x}{prog:02x}00"
 def main(img, man):
     rep = man["report"]
     L = {k: int(v, 16) for k, v in rep["projpc"]["labels"].items()}
+    AUD = "c_pcprel" in L
+    if AUD:
+        P.use_audition()
 
     def new(stops=()):
         gc.collect()
@@ -179,7 +186,7 @@ def main(img, man):
         e.uc.mem_write(FRAME, bytes(138)); e.call(L["c_pcled"], MGR, FRAME, maxins=5_000_000)
         return list(struct.unpack("<69H", bytes(e.uc.mem_read(FRAME, 138))))
     def sub(): return e.r8(MGR + P.SUBVIEW)
-    e.uc.mem_write(P.ST, bytes(16)); e.put_block(bytes(8)); e.pgm_tx(True)
+    e.uc.mem_write(P.ST, bytes(24)); e.put_block(bytes(8)); e.pgm_tx(True)
     for btn, name in ((0, "Synth 1"), (4, "Drum 1"), (14, "Mixer")):
         tap(btn); shift_preset()
         check(not is_open(), f"E: Shift + Preset on {name} (sub-view {sub()}) does not open the view")
@@ -228,6 +235,73 @@ def main(img, man):
     frame(); check(not is_open(), "E: RAM without the signature (power-up garbage) = closed")
     del e
 
+    # ---------------------------------------------------------------- I the audition note (ME1.1)
+    if AUD:
+        e = new()
+        VT = e.r32(MGR)
+        def press(b): e.call(e.r32(VT + 8) & ~1, MGR, b, maxins=5_000_000)
+        def release(b): e.call(e.r32(VT + 12) & ~1, MGR, b, maxins=5_000_000)
+        def tap(b): press(b); release(b)
+        def pdown(p): e.call(e.r32(VT) & ~1, MGR, p, 100, maxins=5_000_000)
+        def pup(p): e.call(e.r32(VT + 4) & ~1, MGR, p, maxins=5_000_000)
+        def shift_preset(): press(P.BTN_SHIFT); press(P.BTN_PRESET); release(P.BTN_PRESET); release(P.BTN_SHIFT)
+        def frame(ms):
+            e.w32(P.HAL_TICK, ms); e.uc.mem_write(FRAME, bytes(138)); e.call(L["c_pcled"], MGR, FRAME, maxins=5_000_000)
+        def ast(): return e.r8(P.ST + P.O_AST)
+        def setp(store, k, v):
+            for f in (0x080354FA, 0x0803542C):
+                e.call(f, store, k); e.uc.mem_write(e.r0(), bytes([v]))
+        root = e.r32(P.KEYBOARD + 0x10)
+        def note(ch, n, v): return f"{0x90 | ch:02x}{n:02x}{v:02x}"
+        e.uc.mem_write(P.ST, bytes(24)); e.put_block(bytes(8)); e.pgm_tx(True); e.uc.mem_write(root, b"\0")
+        tap(2); shift_preset()
+        e.w32(P.HAL_TICK, 1000); e.ev.clear(); pdown(4)
+        check(e.ext() == [pc(2, 4)] and ast() == 1, f"I: pad 5 held: the PC at once, the note waits {e.ext()}")
+        e.ev.clear(); frame(1049)
+        check(e.ext() == [] and ast() == 1, f"I: 49 ms later: no note yet {e.ext()}")
+        frame(1050)
+        on = e.ext()
+        check(on == [note(2, 48, 100)] and ast() == 2, f"I: 50 ms after the PC: note 48 (root C), velocity 100, MIDI 1's channel {on}")
+        e.ev.clear(); held0 = e.r32(MGR + 0x84); pup(4)
+        off = e.ext()
+        check(len(off) == 1 and off[0][2:4] == "30" and off[0][:2] in ("82", "92") and ast() == 0, f"I: the pad released: the note off {off}")
+        check(e.r32(MGR + 0x84) == held0 and e.r32(P.ST + P.O_PTAKEN) == 0, "I: the pad's release was taken (the stock never saw the pad)")
+        e.uc.mem_write(root, b"\x02"); e.w32(P.HAL_TICK, 2000); pdown(5); e.ev.clear(); frame(2060)
+        check(e.ext() == [note(2, 50, 100)], f"I: scale root D: the note is 50 {e.ext()}")
+        e.ev.clear(); e.w32(P.HAL_TICK, 2100); pdown(6)
+        check(len(e.ext()) == 2 and e.ext()[0][2:4] == "32" and e.ext()[0][:2] == "82" and e.ext()[1] == pc(2, 6) and ast() == 1,
+              f"I: another pad while one sounds: its note off first, then the new PC {e.ext()}")
+        pup(5); pup(6); e.ev.clear(); frame(2300)
+        check(e.ext() == [] and ast() == 0, f"I: both released (the second before 50 ms): no note at all {e.ext()}")
+        e.uc.mem_write(root, b"\0")
+        e.ev.clear(); press(P.BTN_SHIFT); e.w32(P.HAL_TICK, 3000); pdown(7); release(P.BTN_SHIFT); frame(3100); pup(7)
+        check(e.ext() == [pc(2, 7)], f"I: Shift + pad: the PC only, a silent choice {e.ext()}")
+        setp(P.TRANSPORT, 0, 1); setp(P.TRANSPORT, 1, 1)
+        e.ev.clear(); e.w32(P.HAL_TICK, 4000); pdown(8); frame(4100); pup(8)
+        check(e.ext() == [pc(2, 8)], f"I: recording: the PC only {e.ext()}")
+        setp(P.TRANSPORT, 1, 0)
+        e.ev.clear(); e.w32(P.HAL_TICK, 5000); pdown(9); frame(5100)
+        check(e.ext() == [pc(2, 9), note(2, 48, 100)], f"I: playing, not recording: the PC and the note {e.ext()}")
+        e.ev.clear(); tap(P.BTN_CLEAR)
+        check(len(e.ext()) == 1 and e.ext()[0][2:4] == "30" and ast() == 0, f"I: Clear while it sounds: Off and the note off {e.ext()}")
+        pup(9); setp(P.TRANSPORT, 0, 0)
+        e.ev.clear(); e.w32(P.HAL_TICK, 6000); pdown(10); frame(6100); shift_preset()
+        e.ev.clear(); frame(6110)
+        check(len(e.ext()) == 1 and e.ext()[0][2:4] == "30" and ast() == 0, f"I: the view closed while it sounds: the next LED frame sends the note off {e.ext()}")
+        held0 = e.r32(MGR + 0x84); pup(10)
+        check(e.r32(MGR + 0x84) == held0 and e.r32(P.ST + P.O_PTAKEN) == 0, "I: a pad taken before the view closed: its release still taken")
+        e.call(e.r32(VT) & ~1, MGR, 6, 100, maxins=5_000_000)
+        ok = e.r32(MGR + 0x84) & (1 << 6); pup(6)
+        check(ok and not e.r32(MGR + 0x84) & (1 << 6), "I: view closed: a pad's press and release reach the stock")
+        f = e.r8(TX + 0x18); e.uc.mem_write(TX + 0x18, bytes([f & ~1]))
+        tap(2); shift_preset(); e.ev.clear(); e.w32(P.HAL_TICK, 7000); pdown(11); frame(7100); pup(11)
+        check(e.ext() == [pc(2, 11)], f"I: Note Tx off: the PC, no note (the transmitter's own rule) {e.ext()}")
+        e.uc.mem_write(TX + 0x18, bytes([f]))
+        tap(3); shift_preset(); e.ev.clear(); e.w32(P.HAL_TICK, 8000); pdown(12); frame(8100)
+        check(e.ext() == [pc(3, 12), note(3, 48, 100)], f"I: MIDI 2: PC and note on its channel {e.ext()}")
+        pup(12)
+        del e
+
     # ---------------------------------------------------------------- F normal MIDI
     e = new(); e.ev.clear()
     e.call(0x08029EFE, TX, 2, 60, 100); e.call(0x08029F2A, TX, 2, 60, 0)
@@ -259,14 +333,14 @@ def main(img, man):
     diff = [i for i in range(len(stock)) if img[i] != stock[i]]
     import ct_fw  # noqa: F401
     allowed = set(range(0x1E8, 0x1E8 + 6))
-    for a, n in [(P.APPLY, 4), (P.CTRL_VT, 4), (P.CTRL_VT + 8, 8)] + [(c, 4) for c in P.LED_CALLS] + \
+    for a, n in [(P.APPLY, 4), (P.CTRL_VT, 4), (P.CTRL_VT + 8, 8)] + ([(P.CTRL_VT + 4, 4)] if AUD else []) + [(c, 4) for c in P.LED_CALLS] + \
                 [(SMK.SAVE_M1, 4), (SMK.SAVE_M2, 4), (T.POST_CALL, 4), (T.PORT_VT + 8, 4), (T.BTN_TOGGLE, 10), (T.LED_CODE, 20)]:
         allowed |= set(range(a - BASE, a - BASE + n))
     extra = [hex(BASE + i) for i in diff if i not in allowed]
     check(not extra, f"H: the official image changed only at the hooks and the marker ({len(diff)} bytes; others: {extra[:8]})")
     check(len(img) > len(stock) and len(img) <= 0x70000, f"H: the code is appended after the official image ({len(img) - len(stock)} B)")
 
-    print("MIDI Edition 1.0 ARM RESULT:", "ALL PASS" if fails == 0 else f"{fails} FAILURES")
+    print(f"MIDI Edition {'1.1' if AUD else '1.0'} ARM RESULT:", "ALL PASS" if fails == 0 else f"{fails} FAILURES")
     return fails
 
 
