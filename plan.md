@@ -1,4 +1,4 @@
-# Plan: MIDI Edition 1.0 (per-project Program Changes + MIDI Merge)
+# Plan: MIDI Extension 1.0 (per-project Program Changes + MIDI Merge)
 
 ## Goal
 A minimal firmware build on the official Circuit Tracks 1.2.1 (build 4486) with MIDI Thru / Out 2 / Merge / Filter and one Program Change per MIDI track stored in each project, sent at each project activation.
@@ -15,7 +15,7 @@ A minimal firmware build on the official Circuit Tracks 1.2.1 (build 4486) with 
 9. [x] `tools/build_me1_0.py`: stock + setmask + midithru + projpc, marker `ME1.0`.
 10. [x] `tools/emu_projpc.py`: emulation tests; Merge test adapted for the minimal build.
 11. [x] `firmware/me1.0/` (manifest, PRUEBA.md), `verify_builds.py` entry, uploader KNOWN hash.
-12. [x] Docs: MIDI_EDITION_ANALYSIS / MIDI_EDITION / MIDI_EDITION_TESTPLAN / MIDI_EDITION_DEVELOPMENT; CLAUDE.md note.
+12. [x] Docs: MIDI_EXTENSION_ANALYSIS / MIDI_EXTENSION / MIDI_EXTENSION_TESTPLAN / MIDI_EXTENSION_DEVELOPMENT; CLAUDE.md note.
 13. [x] Run `verify_builds.py` and the tests: 684 identical; b7.60 / b760d6 need dsptool (upstream cache gap, same without our change); emu_projpc 62 / 62.
 
 ## Files to Modify
@@ -23,7 +23,7 @@ A minimal firmware build on the official Circuit Tracks 1.2.1 (build 4486) with 
 - `tools/verify_builds.py`: new entry.
 - `tools/ct_uploader.html`: KNOWN hash of the new `.syx`.
 - `.gitignore`: `.venv/`, `.claude/`.
-- New: `tools/setmask.py`, `tools/projpc.py`, `tools/build_me1_0.py`, `tools/emu_projpc.py`, `firmware/me1.0/`, `docs/MIDI_EDITION*.md`.
+- New: `tools/setmask.py`, `tools/projpc.py`, `tools/build_me1_0.py`, `tools/emu_projpc.py`, `firmware/me1.0/`, `docs/MIDI_EXTENSION*.md`.
 
 ## Open Questions
 - Start-up: is the boot project applied before the settings (PGM Tx) are applied? Needs hardware.

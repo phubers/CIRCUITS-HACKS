@@ -1,4 +1,4 @@
-"""MIDI Edition 1.0 / 1.1 ARM tests (Unicorn over the live RAM dump; the stock's own routes where emulation allows them).
+"""MIDI Extension 1.0 / 1.1 ARM tests (Unicorn over the live RAM dump; the stock's own routes where emulation allows them).
 
     python tools/emu_projpc.py build/me1.0/circuittracks-4486-ME1_0.bin build/me1.0/manifest.json
     python tools/emu_projpc.py build/me1.1/circuittracks-4486-ME1_1.bin build/me1.1/manifest.json   (+ section I)
@@ -340,7 +340,7 @@ def main(img, man):
     check(not extra, f"H: the official image changed only at the hooks and the marker ({len(diff)} bytes; others: {extra[:8]})")
     check(len(img) > len(stock) and len(img) <= 0x70000, f"H: the code is appended after the official image ({len(img) - len(stock)} B)")
 
-    print(f"MIDI Edition {'1.1' if AUD else '1.0'} ARM RESULT:", "ALL PASS" if fails == 0 else f"{fails} FAILURES")
+    print(f"MIDI Extension {'1.1' if AUD else '1.0'} ARM RESULT:", "ALL PASS" if fails == 0 else f"{fails} FAILURES")
     return fails
 
 

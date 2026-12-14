@@ -1,9 +1,9 @@
-"""Circuit Tracks 4486 - MIDI Edition 1.0 (marker "ME1.0") = the official firmware 1.2.1 (build 4486) + three modules, nothing else:
+"""Circuit Tracks 4486 - MIDI Extension 1.0 (marker "ME1.0") = the official firmware 1.2.1 (build 4486) + three modules, nothing else:
   * tools/setmask.py   the settings save mask keeps bits 30 / 31 (Merge / Filter), as SC07 / SC10 / SC38.3 do in the RC builds;
   * tools/midithru.py  MIDI Thru / Out 2 / Merge / Filter on the second MIDI output (Advanced Setup, Duplicate), unchanged from RC2..RC6.01S;
   * tools/projpc.py    one Program Change per MIDI track (MIDI 1 / MIDI 2) stored in each project, sent at each project activation;
                        Shift + Preset on a MIDI track = the view that sets it.
-Documentation: docs/MIDI_EDITION.md (use), docs/MIDI_EDITION_ANALYSIS.md (the firmware), docs/MIDI_EDITION_DEVELOPMENT.md (build, maintenance).
+Documentation: docs/MIDI_EXTENSION.md (use), docs/MIDI_EXTENSION_ANALYSIS.md (the firmware), docs/MIDI_EXTENSION_DEVELOPMENT.md (build, maintenance).
 
     python tools/build_me1_0.py stock/circuittracks-firmware-4486-STOCK.bin -o build/me1.0
 """

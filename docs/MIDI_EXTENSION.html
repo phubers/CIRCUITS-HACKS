@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Circuit Tracks MIDI Edition 1.1: user guide</title>
+<title>Circuit Tracks MIDI Extension 1.1: user guide</title>
 <style>
   :root {
     --ink:#1d2129; --dim:#5d6573; --line:#d9dde4; --bg:#ffffff; --panel:#f5f6f8; --acc:#2f6fd0;
@@ -62,7 +62,7 @@
 <nav aria-label="Contents">
   <div class="t">Contents</div>
   <ol>
-    <li><a href="#intro">1. What MIDI Edition is</a></li>
+    <li><a href="#intro">1. What MIDI Extension is</a></li>
     <li><a href="#install">2. Install</a></li>
     <li><a href="#pc">3. Program Changes per project</a></li>
     <li><a href="#view">4. The Program Change view</a></li>
@@ -78,7 +78,7 @@
 
 <main>
 <header>
-  <h1>Circuit Tracks MIDI Edition 1.1</h1>
+  <h1>Circuit Tracks MIDI Extension 1.1</h1>
   <p class="sub">User guide for the firmware <code>ME1.1</code> for the Novation Circuit Tracks</p>
   <div class="badges">
     <span>Base: official firmware 1.2.1 (build 4486)</span>
@@ -87,8 +87,8 @@
 </header>
 
 <section id="intro">
-<h2>1. What MIDI Edition is</h2>
-<p>MIDI Edition 1.1 is a small, unofficial firmware for the Novation Circuit Tracks. It is the official firmware 1.2.1 with two additions:</p>
+<h2>1. What MIDI Extension is</h2>
+<p>MIDI Extension 1.1 is a small, unofficial firmware for the Novation Circuit Tracks. It is the official firmware 1.2.1 with two additions:</p>
 <ol>
   <li><b>Program Changes per project.</b> Each project stores one Program Change (PC) for the MIDI 1 track and one for the MIDI 2 track. When a project becomes active, the Circuit Tracks sends these PCs to your external synths. So each project can select the correct sounds on your synths.</li>
   <li><b>MIDI Out + Thru.</b> The second MIDI output (the Thru socket) can send the MIDI that comes in on MIDI In <em>and</em> the MIDI of the Circuit Tracks together (the <b>Merge</b> mode). The modes Thru, Out 2 and Filter are also available.</li>
@@ -115,7 +115,7 @@
 <h2>2. Install</h2>
 <h3>What you need</h3>
 <ul>
-  <li>The firmware file <code>circuittracks-4486-ME1_1.syx</code> (or <code>ME1_0</code> for the version without the audition note). You build it from the official firmware with the tools of this project (see <code>docs/MIDI_EDITION_DEVELOPMENT.md</code>). The file is not published, because it contains Novation code.</li>
+  <li>The firmware file <code>circuittracks-4486-ME1_1.syx</code> (or <code>ME1_0</code> for the version without the audition note). You build it from the official firmware with the tools of this project (see <code>docs/MIDI_EXTENSION_DEVELOPMENT.md</code>). The file is not published, because it contains Novation code.</li>
   <li>A computer with Google Chrome or Microsoft Edge. Safari cannot send SysEx.</li>
   <li>A USB cable directly to the Circuit Tracks (no USB hub if possible).</li>
 </ul>
@@ -129,7 +129,7 @@
     Then open <code>http://localhost:8000/tools/ct_uploader_en.html</code> in Chrome or Edge.</li>
   <li><b>Start the bootloader.</b> Switch the Circuit Tracks off. Hold <kbd>Scales</kbd> + <kbd>Preset</kbd> + <kbd>Note</kbd> and switch it on.</li>
   <li><b>Connect the page.</b> Push <kbd>Allow MIDI access</kbd> and accept the browser question. Choose the Circuit Tracks ports (the page marks the correct ones as "recommended"). Push <kbd>Identify the device</kbd>. The page must show "bootloader".</li>
-  <li><b>Choose the file.</b> Under "2 · Firmware", choose <code>circuittracks-4486-ME1_1.syx</code>. The page must show <i>"4486 + MIDI Edition 1.1 (ME1.1)"</i>. The page refuses files that it does not know.</li>
+  <li><b>Choose the file.</b> Under "2 · Firmware", choose <code>circuittracks-4486-ME1_1.syx</code>. The page must show <i>"4486 + MIDI Extension 1.1 (ME1.1)"</i>. The page refuses files that it does not know.</li>
   <li><b>Send.</b> Push <kbd>Send firmware</kbd> and confirm. Do not disconnect the power or the USB cable. If the page asks for it, push <kbd>Play</kbd> on the Circuit Tracks.</li>
   <li><b>Restart.</b> After "Update received" the Circuit Tracks restarts and installs the firmware. Wait until it has started.</li>
 </ol>
@@ -307,10 +307,10 @@
   <tr><td>A new or cleared project</td><td>Both tracks Off.</td></tr>
   <tr><td>Save, save to another slot, copy a project</td><td>The PCs stay with the project.</td></tr>
   <tr><td>Another pack</td><td>Each project in each pack has its own PCs.</td></tr>
-  <tr><td>A MIDI Edition project on the official firmware</td><td>The official firmware ignores the PCs. The project works normally.</td></tr>
-  <tr><td>A MIDI Edition project in an upstream RC6 build, saved there</td><td>The PCs are removed. The other data stays correct.</td></tr>
+  <tr><td>A MIDI Extension project on the official firmware</td><td>The official firmware ignores the PCs. The project works normally.</td></tr>
+  <tr><td>A MIDI Extension project in an upstream RC6 build, saved there</td><td>The PCs are removed. The other data stays correct.</td></tr>
 </table>
-<p>The PCs are stored inside the normal project file on the microSD card. MIDI Edition makes no extra files.</p>
+<p>The PCs are stored inside the normal project file on the microSD card. MIDI Extension makes no extra files.</p>
 </section>
 
 <section id="limits">
@@ -325,7 +325,7 @@
   <li><b>Filter mode:</b> the MIDI of the Circuit Tracks (and so the PCs) is not on the Thru socket.</li>
   <li><b>SysEx</b> from MIDI In is not copied to the Thru socket in Merge and Filter.</li>
   <li><b>Novation Components:</b> it is not yet known if a backup and restore in Components keeps the PCs.</li>
-  <li><b>No Bank Select:</b> MIDI Edition sends a PC only, no bank message.</li>
+  <li><b>No Bank Select:</b> MIDI Extension sends a PC only, no bank message.</li>
 </ul>
 <div class="box warn">
   <p><b>Avoid a MIDI loop.</b> Do not set MIDI 1 or MIDI 2 to channel 16 (the project channel) when an external device sends the PCs back to the Circuit Tracks and PGM Rx (Program Change receive) is on. The Circuit Tracks then changes project.</p>
@@ -344,7 +344,7 @@
   <tr><td>No audition note.</td><td>Hold the pad longer than a short tap. Check that Note Tx is on and that the sequencer does not record. Do not hold <kbd>Shift</kbd>.</td></tr>
   <tr><td>The audition note has the old sound.</td><td>Your synth needs more than 50 ms to change its sound. Hold the pad a little longer, or push the pad again.</td></tr>
   <tr><td>The synth behind the Thru socket gets no PCs.</td><td>Set the Thru mode to Merge or Out 2.</td></tr>
-  <tr><td>The installer page says "Unknown file".</td><td>The file is not the expected MIDI Edition build. Build it again from the official firmware.</td></tr>
+  <tr><td>The installer page says "Unknown file".</td><td>The file is not the expected MIDI Extension build. Build it again from the official firmware.</td></tr>
   <tr><td>The installer page does not send.</td><td>The Circuit Tracks must be in bootloader mode: switch it on with <kbd>Scales</kbd> + <kbd>Preset</kbd> + <kbd>Note</kbd> held, then push <kbd>Identify the device</kbd>.</td></tr>
 </table>
 </section>
@@ -356,7 +356,7 @@
   <li>Hold <kbd>Scales</kbd> + <kbd>Preset</kbd> + <kbd>Note</kbd> and switch it on. The bootloader starts.</li>
   <li>Install the official firmware 1.2.1 with Novation Components or with the installer page.</li>
 </ol>
-<p>The bootloader is never changed by MIDI Edition, so this always works. Your projects stay on the microSD card. If something is wrong with them, copy your backup back to the card.</p>
+<p>The bootloader is never changed by MIDI Extension, so this always works. Your projects stay on the microSD card. If something is wrong with them, copy your backup back to the card.</p>
 </section>
 
 <section id="ref">
@@ -376,9 +376,9 @@
 </section>
 
 <footer>
-  Circuit Tracks MIDI Edition 1.1 (<code>ME1.1</code>), based on the official firmware 1.2.1 (build 4486) and on the CIRCUIT-HACKS project.
+  Circuit Tracks MIDI Extension 1.1 (<code>ME1.1</code>), based on the official firmware 1.2.1 (build 4486) and on the CIRCUIT-HACKS project.
   Novation and Circuit Tracks are trademarks of their owners. This firmware is not made, approved or supported by Novation.
-  Technical documents: <code>docs/MIDI_EDITION.md</code>, <code>docs/MIDI_EDITION_TESTPLAN.md</code>, <code>docs/MIDI_EDITION_DEVELOPMENT.md</code>.
+  Technical documents: <code>docs/MIDI_EXTENSION.md</code>, <code>docs/MIDI_EXTENSION_TESTPLAN.md</code>, <code>docs/MIDI_EXTENSION_DEVELOPMENT.md</code>.
 </footer>
 </main>
 </div>

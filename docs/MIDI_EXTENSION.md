@@ -1,6 +1,6 @@
-# MIDI Edition 1.1
+# MIDI Extension 1.1
 
-MIDI Edition 1.1 is a small firmware for the Novation Circuit Tracks. It is the official firmware 1.2.1 (build 4486) with two additions:
+MIDI Extension 1.1 is a small firmware for the Novation Circuit Tracks. It is the official firmware 1.2.1 (build 4486) with two additions:
 
 1. **Program Changes per project** for the two MIDI tracks.
 2. **MIDI Out + Thru** on the second MIDI output (the Merge mode), with the Thru, Out 2 and Filter modes.
@@ -9,9 +9,9 @@ Everything else works as in the official firmware. The firmware name on the unit
 
 Versions: **ME1.1** = ME1.0 + an audition note when you select a program (section 1). **ME1.0** = the same without the audition note.
 
-A single-page HTML version of this guide, with figures, is `docs/MIDI_EDITION.html`.
+A single-page HTML version of this guide, with figures, is `docs/MIDI_EXTENSION.html`.
 
-> **Status:** tested in emulation only. Not yet tested on a real unit. See `docs/MIDI_EDITION_TESTPLAN.md`.
+> **Status:** tested in emulation only. Not yet tested on a real unit. See `docs/MIDI_EXTENSION_TESTPLAN.md`.
 
 ## 1. Program Changes per project
 
@@ -104,7 +104,7 @@ The unit saves the mode with the other settings.
 - **SysEx** from MIDI In is not copied to the Thru jack in Merge and Filter.
 - **Feedback:** do not set MIDI 1 or MIDI 2 to the project channel (16) when an external device sends the PCs back with PGM Rx on. The unit then changes project.
 - **Components:** it is not yet known if a Components backup and restore keeps the PCs.
-- **Other firmware:** if you load a MIDI Edition project in an upstream RC6 build and save it there, the PCs are removed. The RC6 data in the project stays correct.
+- **Other firmware:** if you load a MIDI Extension project in an upstream RC6 build and save it there, the PCs are removed. The RC6 data in the project stays correct.
 
 ## 4. Install and recovery
 
@@ -115,4 +115,4 @@ Install the `.syx` file (`circuittracks-4486-ME1_1.syx`, or `ME1_0` for the vers
 
 To go back to the official firmware: hold **Scales + Preset + Note** while you switch the unit on. This starts the bootloader. Then install the official firmware with Components or the installer.
 
-The MIDI Edition does not write anything to the card except the normal project save.
+The MIDI Extension does not write anything to the card except the normal project save.

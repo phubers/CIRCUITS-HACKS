@@ -1,6 +1,6 @@
-"""MIDI Edition 1.0: one Program Change per MIDI track (MIDI 1 / MIDI 2) stored in each project and sent when the project becomes active.
+"""MIDI Extension 1.0: one Program Change per MIDI track (MIDI 1 / MIDI 2) stored in each project and sent when the project becomes active.
 
-The stock (read in the firmware; docs/MIDI_EDITION_ANALYSIS.md has the detail):
+The stock (read in the firmware; docs/MIDI_EXTENSION_ANALYSIS.md has the detail):
   * the session manager 0x2003D71C keeps the project file in a RAM record ([SM + 0x14], 0x2740C bytes).  The stock has no data of its own in the
     record's last 1000 bytes (0x27024..0x2740B, «the tail»): it saves and loads them with the file and only zeroes them for a new project (below);
   * every activation of a project ends in the «apply session» function 0x0802EEFE(SM, flag): the load-done handler 0x0802FD5C (immediate, queued and
@@ -57,7 +57,7 @@ LED_PRESET, LED_OCT_DN, LED_OCT_UP, LED_CLEAR = 40, 51, 52, 55
 
 # ---- ours
 T_OFF = 108                           # the block's place in the tail: + 105..127 is the one stretch no RC6.01S module reads or keeps (patchain only
-                                      # clears it after a load), so a project moved between the two firmwares is never misread (MIDI_EDITION_ANALYSIS.md)
+                                      # clears it after a load), so a project moved between the two firmwares is never misread (MIDI_EXTENSION_ANALYSIS.md)
 BLK_LEN, MAGIC0, MAGIC1, VERSION, CHECK_XOR = 8, 0x50, 0x43, 1, 0xA5
 ST = 0x20045000                       # RAM state (above the heap's limit 0x20044E58; the same address served the RC builds' modmx)
 ST_MAGIC = 0x3150454D                 # "MEP1"

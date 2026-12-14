@@ -1,6 +1,6 @@
-# MIDI Edition 1.0 / 1.1: test plan
+# MIDI Extension 1.0 / 1.1: test plan
 
-This plan lists all tests for MIDI Edition and their status. Firmware:
+This plan lists all tests for MIDI Extension and their status. Firmware:
 
 | Version | `.syx` SHA-256 |
 |---|---|
@@ -87,7 +87,7 @@ bash tools/test_me1_0.sh .venv/bin/python
 ### 3.2 Install
 
 1. Start a local web server in the repository (`python3 -m http.server 8000`) and open `http://localhost:8000/tools/ct_uploader_en.html` in Chrome or Edge. Put the unit in bootloader mode (hold Scales + Preset + Note while you switch it on). Push "Allow MIDI access", choose the Circuit Tracks ports and push "Identify the device".
-2. Load `circuittracks-4486-ME1_1.syx`. The page must show "MIDI Edition 1.1 (ME1.1)".
+2. Load `circuittracks-4486-ME1_1.syx`. The page must show "MIDI Extension 1.1 (ME1.1)".
 3. Send. Restart the unit. Check that the unit starts normally and plays a project.
 
 ### 3.3 Tests
@@ -128,4 +128,4 @@ Record the result of each test (pass, fail, notes) and the messages on the monit
 
 `verify_builds.py` (all builds) must report `ALL IDENTICAL`. This proves that the change in `tools/midithru.py` (the option `use_nomask`, off by default) does not change any upstream build.
 
-Result (2026-12-14, macOS, without the DSP tool): 684 builds identical. `b7.60` and `b760d6` stop with "a DSP line missing from tools/dsp_asm_cache.json": the upstream DSP assembler cache has no entry for some of their DSP lines, so they cannot build without `dsptool`. The same two builds fail in the same way with the original `tools/midithru.py` (checked with `git stash`). This is an upstream issue, not a result of MIDI Edition. A machine with `dsptool` can check them with `DSP_ASM_CACHE_UPDATE=1`.
+Result (2026-12-14, macOS, without the DSP tool): 684 builds identical. `b7.60` and `b760d6` stop with "a DSP line missing from tools/dsp_asm_cache.json": the upstream DSP assembler cache has no entry for some of their DSP lines, so they cannot build without `dsptool`. The same two builds fail in the same way with the original `tools/midithru.py` (checked with `git stash`). This is an upstream issue, not a result of MIDI Extension. A machine with `dsptool` can check them with `DSP_ASM_CACHE_UPDATE=1`.

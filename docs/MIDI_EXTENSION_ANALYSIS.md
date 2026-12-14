@@ -1,6 +1,6 @@
-# MIDI Edition 1.0: analysis
+# MIDI Extension 1.0: analysis
 
-This document records the analysis for MIDI Edition 1.0. It says what the stock firmware does, where the new code connects, and which facts are still open. All addresses are for the official Circuit Tracks firmware 1.2.1 (build 4486). "Stock" means that official firmware without changes.
+This document records the analysis for MIDI Extension 1.0. It says what the stock firmware does, where the new code connects, and which facts are still open. All addresses are for the official Circuit Tracks firmware 1.2.1 (build 4486). "Stock" means that official firmware without changes.
 
 Evidence levels used in this document:
 
@@ -11,10 +11,10 @@ Evidence levels used in this document:
 
 ## 1. Scope
 
-MIDI Edition 1.0 adds two functions to the stock firmware:
+MIDI Extension 1.0 adds two functions to the stock firmware:
 
 1. **Per-project Program Changes (PC).** Each project stores one PC for MIDI 1 and one PC for MIDI 2. The value is Off or a program 0..127. When a project becomes active, the unit sends the enabled PCs on the current channel of each MIDI track.
-2. **MIDI Out + Thru.** The second MIDI output (the Thru jack) can carry the DIN In data and the MIDI from the unit together. The upstream module `tools/midithru.py` (since RC2) already does this as "Merge". MIDI Edition reuses it with its four modes: Thru, Out 2, Merge and Filter.
+2. **MIDI Out + Thru.** The second MIDI output (the Thru jack) can carry the DIN In data and the MIDI from the unit together. The upstream module `tools/midithru.py` (since RC2) already does this as "Merge". MIDI Extension reuses it with its four modes: Thru, Out 2, Merge and Filter.
 
 ## 2. Base firmware decision
 
@@ -28,9 +28,9 @@ The latest upstream release candidate is RC6.01S. Its flash is full:
 | Size of the new function | about 500 B (finally 760 B with the view) |
 | Shift + Preset | already used (`projinit`) |
 
-Decision (user, 2026-12-14): MIDI Edition 1.0 is built on the stock firmware. It contains `midithru`, a small settings save mask and the new Program Change module. RC6.01S is only a source of code to reuse. See `decisions.md`.
+Decision (user, 2026-12-14): MIDI Extension 1.0 is built on the stock firmware. It contains `midithru`, a small settings save mask and the new Program Change module. RC6.01S is only a source of code to reuse. See `decisions.md`.
 
-Result: the MIDI Edition image is `0x4D214` bytes. 142 828 B of the application flash stay free.
+Result: the MIDI Extension image is `0x4D214` bytes. 142 828 B of the application flash stay free.
 
 ## 3. How a project becomes active (stock)
 
@@ -70,14 +70,14 @@ A sub-agent mapped every use of the tail by the RC6.01S modules. Result:
 
 - No 8 consecutive bytes are free and kept by all RC6.01S modules.
 - Bytes `+105..+127` are never read and never kept by any RC6.01S module. `patchain` only clears `+64..+127` after each load.
-- Observation (not confirmed): in RC6.01S, `sdpv` and the `vcf21` sampler both seem to use `+997`. This can be an upstream conflict. It does not affect MIDI Edition.
+- Observation (not confirmed): in RC6.01S, `sdpv` and the `vcf21` sampler both seem to use `+997`. This can be an upstream conflict. It does not affect MIDI Extension.
 
-Decision: the MIDI Edition block is at tail `+108` (record offset `0x27090`). A project that moves between MIDI Edition and RC6.01S keeps its RC6 data. RC6.01S clears the MIDI Edition block after a load, so after a save in RC6.01S both tracks are Off again. See `decisions.md`.
+Decision: the MIDI Extension block is at tail `+108` (record offset `0x27090`). A project that moves between MIDI Extension and RC6.01S keeps its RC6 data. RC6.01S clears the MIDI Extension block after a load, so after a save in RC6.01S both tracks are Off again. See `decisions.md`.
 
 ### 3.5 Components
 
 - Novation Components transfers project files through the stock file protocol (`docs/SYSEX_FICHEROS.md`, `docs/COMPONENTS_SYSEX.md`).
-- Components writes files of 160 780 B. Data that the upstream builds store **after** the 160 780 B is lost when Components writes a project. (Upstream hardware.) The MIDI Edition block is **inside** the 160 780 B.
+- Components writes files of 160 780 B. Data that the upstream builds store **after** the 160 780 B is lost when Components writes a project. (Upstream hardware.) The MIDI Extension block is **inside** the 160 780 B.
 - Open: does Components keep the tail bytes inside the file when it backs up and restores a project? A hardware test must check this (see the test plan, test H6).
 - During a Components session the unit locks the panel. At the end, if the loaded project changed, the unit reloads it. This reload goes through the apply function, so the PCs are sent again. (Upstream notes, line "Lo que hace la sesión en el aparato".)
 
@@ -104,7 +104,7 @@ The toggle is Duplicate in the Advanced Setup view. Its LED: dim red, green, yel
 
 Hooks of `midithru`: the input post at `0x08021024`, slot 2 of the output port class `0x0805B60C`, Duplicate in Advanced Setup at `0x080470A0`, the Duplicate LED code at `0x080472F4`.
 
-The stock settings save compares only bits 0..18 of param 2 (`ubfx` at `0x0802D348` and `0x0802D352`). Without a change, a change of bits 30 / 31 alone is not saved. In the upstream builds the SC06 / SC07 helpers `c_m1` / `c_m2` replace these compares and `midithru` widens their mask. MIDI Edition has no SC06 code. So:
+The stock settings save compares only bits 0..18 of param 2 (`ubfx` at `0x0802D348` and `0x0802D352`). Without a change, a change of bits 30 / 31 alone is not saved. In the upstream builds the SC06 / SC07 helpers `c_m1` / `c_m2` replace these compares and `midithru` widens their mask. MIDI Extension has no SC06 code. So:
 
 - `midithru.use_nomask()` (new option, default off) skips its patch of `c_m1` / `c_m2`. Old builds stay byte-identical.
 - `tools/setmask.py` (new) replaces the two `ubfx` instructions by calls to `c_m1` / `c_m2` with the mask `0xC007FFFF` (stock bits 0..18 plus bits 30 and 31).
@@ -169,7 +169,7 @@ The state of the view is in RAM at `0x20045000` (above the heap limit `0x20044E5
 
 ## 8. Phase 6: minimal variant
 
-MIDI Edition 1.0 is itself the minimal variant: stock + Merge / Filter + per-project PCs. Nothing else from the upstream builds is included.
+MIDI Extension 1.0 is itself the minimal variant: stock + Merge / Filter + per-project PCs. Nothing else from the upstream builds is included.
 
 | Patch | Source | Dependencies | Flash | RAM |
 |---|---|---|---|---|
@@ -189,7 +189,7 @@ Conflicts with the upstream builds:
 
 Maintenance: the new code is in two new modules (`setmask.py`, `projpc.py`) and one builder. The only change to an upstream file is the option `midithru.use_nomask()`, which is off by default.
 
-Differences with RC6.01S: MIDI Edition has none of the upstream sound, sequencer or UI functions. It has only Merge / Filter and the PCs.
+Differences with RC6.01S: MIDI Extension has none of the upstream sound, sequencer or UI functions. It has only Merge / Filter and the PCs.
 
 ## 9. The stock audition (for ME1.1)
 
@@ -206,5 +206,5 @@ ME1.1 copies this for the Program Change view, with these differences: the note 
 1. **Start-up:** the boot project goes through the apply function. Are the MIDI settings (PGM Tx, channels) loaded before that? If not, the boot PCs can use default settings or be missing. The emulator uses a RAM dump of a running unit, so it cannot show the order.
 2. **Queued delay:** the time between the end of the pattern chain and the apply (the card read). The PCs are sent at the apply, so they can come some milliseconds after the bar line.
 3. **Components:** does a backup and restore keep the tail bytes?
-4. **Receivers:** some synths need time after a PC. MIDI Edition sends no delay. A delay is a future option.
+4. **Receivers:** some synths need time after a PC. MIDI Extension sends no delay. A delay is a future option.
 5. **Feedback:** if a MIDI 1 / MIDI 2 channel is the project channel (16 by default) and an external loop sends the PC back with PGM Rx on, the unit changes project. Avoid this set-up.

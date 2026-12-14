@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# MIDI Edition 1.0: build, emulation tests and build verification.
+# MIDI Extension 1.0: build, emulation tests and build verification.
 #   bash tools/test_me1_0.sh [python]
 # Needs stock/circuittracks-firmware-4486-STOCK.bin and re/app.asm (python tools/setup_dev.py --no-dsptool).
 set -euo pipefail

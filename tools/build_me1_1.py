@@ -1,4 +1,4 @@
-"""Circuit Tracks 4486 - MIDI Edition 1.1 (marker "ME1.1") = ME1.0 + projpc.use_audition(): a pad of the Program Change view also plays a note
+"""Circuit Tracks 4486 - MIDI Extension 1.1 (marker "ME1.1") = ME1.0 + projpc.use_audition(): a pad of the Program Change view also plays a note
 on that MIDI track (the scale root at note 48 + root, velocity 100), 50 ms after the program change, until the pad is released; not with Shift,
 not while recording.
 

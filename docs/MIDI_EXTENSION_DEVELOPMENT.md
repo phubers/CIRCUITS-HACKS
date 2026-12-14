@@ -1,10 +1,10 @@
-# MIDI Edition 1.0: development
+# MIDI Extension 1.0: development
 
-This document is for developers who build, change or merge MIDI Edition 1.0. The user guide is `docs/MIDI_EDITION.md`. The analysis and the evidence are in `docs/MIDI_EDITION_ANALYSIS.md`. The tests are in `docs/MIDI_EDITION_TESTPLAN.md`.
+This document is for developers who build, change or merge MIDI Extension 1.0. The user guide is `docs/MIDI_EXTENSION.md`. The analysis and the evidence are in `docs/MIDI_EXTENSION_ANALYSIS.md`. The tests are in `docs/MIDI_EXTENSION_TESTPLAN.md`.
 
 ## 1. Architecture
 
-MIDI Edition 1.0 = the official firmware 1.2.1 (build 4486) + three modules, appended after the end of the official image (`0x0805CDDC`):
+MIDI Extension 1.0 = the official firmware 1.2.1 (build 4486) + three modules, appended after the end of the official image (`0x0805CDDC`):
 
 | Order | Module | File | Start | Size | Function |
 |---|---|---|---|---|---|
@@ -104,7 +104,7 @@ See `decisions.md`:
 
 ## 2. Build on macOS
 
-Tested on macOS 26 (Darwin 25.6) with the python.org Python 3.12. No DSP tools are necessary: MIDI Edition has no DSP code.
+Tested on macOS 26 (Darwin 25.6) with the python.org Python 3.12. No DSP tools are necessary: MIDI Extension has no DSP code.
 
 ### 2.1 One-time set-up
 
@@ -158,17 +158,17 @@ This takes a long time (all builds). The result must be `ALL IDENTICAL`.
 4. Copy the new `manifest.json` to `firmware/<folder>/`, add the folder to `BUILDS` in `tools/verify_builds.py` and the `.syx` SHA-256 to `KNOWN` in `tools/ct_uploader.html`. Then run `python tools/make_ct_uploader_en.py` to write the English installer page `tools/ct_uploader_en.html` again.
 5. Do not change a published build. `verify_builds.py` must stay `ALL IDENTICAL`.
 6. Change an upstream module only with an option that is off by default (as `midithru.use_nomask()`).
-7. A change that the user sees goes into both user guides: `docs/MIDI_EDITION.md` and the single-page `docs/MIDI_EDITION.html` (written by hand, no generator).
+7. A change that the user sees goes into both user guides: `docs/MIDI_EXTENSION.md` and the single-page `docs/MIDI_EXTENSION.html` (written by hand, no generator).
 
 ## 4. Merge with upstream
 
 The upstream repository is Ghillermo/CIRCUIT-HACKS-RC. This repository (phubers/CIRCUITS-HACKS) is a fork.
 
 1. Fetch upstream and merge into `main`.
-2. Merge `main` into the MIDI Edition branch.
+2. Merge `main` into the MIDI Extension branch.
 3. Conflicts can only be in `tools/midithru.py` (the option), `tools/verify_builds.py` (the `BUILDS` list), `tools/ct_uploader.html` (`KNOWN`) and `.gitignore`. Keep both sides. Do not merge `tools/ct_uploader_en.html` by hand: write it again (step 4).
 4. Run `python tools/make_ct_uploader_en.py`: upstream adds builds to `tools/ct_uploader.html`, and the English page must get them too. If upstream changed a text of the page, the script stops and names it: add the new text to `TEXTS`. `--check` only tells if the English page is up to date.
-5. Run `tools/test_me1_0.sh` and `verify_builds.py`. MIDI Edition is built from the official image and upstream modules, so an upstream change of `midithru.py` changes the MIDI Edition image. In that case make a new MIDI Edition version (section 3).
+5. Run `tools/test_me1_0.sh` and `verify_builds.py`. MIDI Extension is built from the official image and upstream modules, so an upstream change of `midithru.py` changes the MIDI Extension image. In that case make a new MIDI Extension version (section 3).
 
 To bring the function into an upstream RC build later:
 

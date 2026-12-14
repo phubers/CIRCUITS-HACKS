@@ -1,4 +1,4 @@
-"""MIDI Edition 1.0: the settings save mask for a build made on the stock firmware (no SC06 / SC07 code in it).
+"""MIDI Extension 1.0: the settings save mask for a build made on the stock firmware (no SC06 / SC07 code in it).
 
 The stock (read in the firmware): the device settings are written to the card when the «changed?» function 0x0802D300 finds a difference.  For
 settings parameter 2 it compares only bits 0-18 (`ubfx r1, r2, #0, #0x13` at 0x0802D348 and `ubfx r2, r2, #0, #0x13` at 0x0802D352).  The MIDI Thru
